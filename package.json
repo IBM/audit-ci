@@ -54,7 +54,7 @@
   "dependencies": {
     "@types/node": "*",
     "audit-types": "^0.7.0",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.0",
     "escape-string-regexp": "^4.0.0",
     "event-stream": "4.0.1",
     "jju": "1.4.0",
@@ -79,6 +79,10 @@
     "ts-json-schema-generator": "^2.9.0",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"
+  },
+  "overrides": {
+    "glob@>=9.0.0": "^14.0.6",
+    "minimatch@>=7.0.0": "^11.0.9"
   },
   "engines": {
     "node": ">=22.12.0"
