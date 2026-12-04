@@ -1,3 +1,4 @@
+require("./fixture-transport.cjs");
 // @ts-check
 const { expect } = require("chai");
 const { audit, report } = require("../dist/npm-auditer");

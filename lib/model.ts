@@ -167,8 +167,12 @@ class Model {
       for (const vulnerability of Object.values<NPMAuditReportV2.Advisory>(
         parsedOutput.vulnerabilities
       )) {
-        const { via: vias, isDirect } = vulnerability;
-        for (const via of vias.filter((via) => typeof via !== "string")) {
+        const { via: reportVias, isDirect } = vulnerability;
+        const vias: Array<string | NPMAuditReportV2.Via> = reportVias;
+        const advisoryVias = vias.filter(
+          (via): via is NPMAuditReportV2.Via => typeof via !== "string"
+        );
+        for (const via of advisoryVias) {
           if (!advisoryMap.has(via.source)) {
             advisoryMap.set(via.source, {
               id: via.source,
@@ -197,7 +201,11 @@ class Model {
         // Did this approach rather than destructuring within the forEach to type vulnerability
         const moduleName = vuln[0];
         const vulnerability = vuln[1];
-        const { via: vias, isDirect } = vulnerability;
+        const { via: reportVias, isDirect } = vulnerability;
+        const vias: Array<string | NPMAuditReportV2.Via> = reportVias;
+        const advisoryVias = vias.filter(
+          (via): via is NPMAuditReportV2.Via => typeof via !== "string"
+        );
 
         if (vias.length === 0 || typeof vias[0] === "string") {
           continue;
@@ -239,9 +247,7 @@ class Model {
         if (isDirect) {
           result.push(moduleName);
         }
-        const advisories = (
-          vias.filter((via) => typeof via !== "string") as any[]
-        )
+        const advisories = advisoryVias
           .map((via) => via.source)
           // Filter boolean makes the next line non-nullable.
           // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
