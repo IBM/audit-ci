@@ -1,3 +1,4 @@
+require('./fixture-transport.cjs');
 /*
  * Copyright IBM All Rights Reserved.
  *

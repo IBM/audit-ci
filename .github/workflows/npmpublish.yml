@@ -1,0 +1,79 @@
+name: Validate and stage npm release
+
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Submit the validated package to npm staging for maintainer review
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-ci-npm-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      dist-tag: ${{ steps.package.outputs.dist-tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm audit --audit-level=low
+      - run: npm run release:check
+      - name: Select release version and distribution tag
+        id: package
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const { name, version } = require('./package.json');
+          if (name !== 'audit-ci' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+            throw new Error('Unexpected release package');
+          }
+          const major = Number(version.split('.')[0]);
+          const tag = version.includes('-') ? 'next' : major === 7 ? 'latest' : `v${major}-lts`;
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ndist-tag=${tag}\n`);
+          NODE
+      - run: npm pack --ignore-scripts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audit-ci-${{ steps.package.outputs.version }}
+          path: audit-ci-${{ steps.package.outputs.version }}.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  stage:
+    if: inputs.stage && github.repository == 'IBM/audit-ci'
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: audit-ci-${{ needs.validate.outputs.version }}
+      - name: Stage the validated tarball
+        env:
+          RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+          RELEASE_DIST_TAG: ${{ needs.validate.outputs.dist-tag }}
+        run: npm stage publish "./audit-ci-${RELEASE_VERSION}.tgz" --tag "$RELEASE_DIST_TAG" --ignore-scripts
