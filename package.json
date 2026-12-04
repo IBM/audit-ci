@@ -49,12 +49,14 @@
     "check-types": "tsc -p tsconfig.json",
     "schema": "ts-json-schema-generator -p ./docs/schema.d.ts -o ./docs/schema.json -t Schema",
     "test:package": "node scripts/test-package.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "test:security": "vitest run test/config-security.spec.ts test/yarn-version.spec.ts",
+    "release:check": "npm run build && npm run check:ci && npm run check-types && npm run coverage && npm run test:package"
   },
   "dependencies": {
     "@types/node": "*",
     "audit-types": "^0.7.0",
-    "cross-spawn": "^7.0.6",
+    "cross-spawn": "^7.1.0",
     "escape-string-regexp": "^4.0.0",
     "event-stream": "4.0.1",
     "jju": "1.4.0",
@@ -76,7 +78,7 @@
     "oxfmt": "^0.76.0",
     "oxlint": "^1.91.0",
     "oxlint-tsgolint": "^7.0.2006",
-    "ts-json-schema-generator": "^2.9.0",
+    "ts-json-schema-generator": "^2.10.0",
     "typescript": "7.0.2",
     "vitest": "^5.1.0"
   },
