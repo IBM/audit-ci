@@ -1,3 +1,4 @@
+require("./fixture-transport.cjs");
 const { expect } = require("chai");
 const { audit, report } = require("../lib/npm-auditer");
 const Allowlist = require("../lib/allowlist");
