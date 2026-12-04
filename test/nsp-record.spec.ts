@@ -31,6 +31,23 @@ describe("getNSPContent", () => {
 describe("isNSPRecordActive", () => {
   const now = new Date("November 15, 2022 11:00:00");
 
+  it.each([
+    [{}, true],
+    [{ notes: "reviewed" }, true],
+    [{ expiry: "2022-11-20T11:00:00Z" }, true],
+    [{ expiry: "2022-11-10T11:00:00Z" }, false],
+    [{ expiry: "INVALID" }, false],
+    [{ active: false, expiry: "2022-11-20T11:00:00Z" }, false],
+    [{ active: true, expiry: "2022-11-20T11:00:00Z" }, true],
+  ])("evaluates object content %o as active=%s", (content, expected) => {
+    expect(isNSPRecordActive({ myid: content }, new Date("2022-11-15T11:00:00Z"))).toBe(expected);
+  });
+
+  it("expires at the exact expiry instant", () => {
+    const expiry = "2022-11-20T11:00:00Z";
+    expect(isNSPRecordActive({ myid: { expiry } }, new Date(expiry))).toBe(false);
+  });
+
   it("should be active if active=true", () => {
     const active = isNSPRecordActive({
       myid: {
