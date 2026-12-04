@@ -1,3 +1,4 @@
+require("./fixture-transport.cjs");
 const { expect } = require("chai");
 const path = require("path");
 const audit = require("../lib/audit").bind(null, "npm");
