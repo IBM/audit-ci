@@ -15,6 +15,8 @@ vi.mock("yargs", () => ({
         return chain;
       }),
       options: vi.fn().mockReturnThis(),
+      option: vi.fn().mockReturnThis(),
+      strict: vi.fn().mockReturnThis(),
       version: vi.fn().mockReturnThis(),
       help: vi.fn().mockReturnThis(),
       argv: Promise.resolve({

@@ -1,4 +1,4 @@
-import { execSync } from "node:child_process";
+import { sync as spawnSync } from "cross-spawn";
 import semver from "semver";
 
 export const MINIMUM_YARN_CLASSIC_VERSION = "1.12.3";
@@ -39,7 +39,14 @@ export function getYarnVersion(yarnExec = "yarn", cwd?: string) {
   if (version) {
     return version;
   }
-  version = execSync(`${yarnExec} -v`, { cwd }).toString().replace("\n", "");
+  const result = spawnSync(yarnExec, ["-v"], { cwd, encoding: "utf8" });
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error(`Yarn version lookup failed: ${result.stderr}`);
+  }
+  version = result.stdout.trim();
   versionMap.set(key, version);
   return version;
 }

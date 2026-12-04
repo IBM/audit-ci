@@ -253,7 +253,17 @@ export function mapArgvToAuditCiConfig(argv: AuditCiPreprocessedConfig) {
   const resolvedPackageManager = resolvePackageManagerType(packageManager, directory);
 
   const result: AuditCiFullConfig = {
-    ...argv,
+    // Only public options may cross the CLI/config-file boundary.
+    report: argv["report"],
+    directory: argv["directory"],
+    summary: argv["summary"],
+    registry: argv["registry"],
+    "skip-dev": argv["skip-dev"],
+    "pass-enoaudit": argv["pass-enoaudit"],
+    "retry-count": argv["retry-count"],
+    "show-not-found": argv["show-not-found"],
+    "show-found": argv["show-found"],
+    "output-format": argv["output-format"],
     "package-manager": resolvedPackageManager,
     levels: mapVulnerabilityLevelInput({
       low,
@@ -426,6 +436,8 @@ export async function runYargs(): Promise<AuditCiFullConfig> {
         type: "array",
       },
     })
+    .option("$schema", { type: "string", hidden: true })
+    .strict()
     .help("help");
 
   // yargs doesn't support aliases + TypeScript
