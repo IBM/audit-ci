@@ -204,11 +204,13 @@ You can also use an object notation ([NSPRecord](#nsprecord-fields)) in which yo
 
 An object may contain multiple module names, advisory IDs, or paths. Each key is processed independently using its own `active`, `expiry`, and `notes` fields.
 
+Object entries are active by default. Set `active` to `false` to disable an exception; an expired or invalid expiry also disables it. In versions before 8, omitting `active` disabled object entries, so set `active: false` explicitly when upgrading if they should remain disabled.
+
 #### NSPRecord Fields
 
 | Attribute | Type             | Description                                               | Example                                                                                                                                                                                                                                                                                                                      |
 | --------- | ---------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `active`  | boolean          | Whether the exception is active or not                    | `true`                                                                                                                                                                                                                                                                                                                       |
+| `active`  | boolean          | Whether the exception is active; defaults to `true`       | `true`                                                                                                                                                                                                                                                                                                                       |
 | `expiry`  | string \| number | Human-readable date, or milliseconds since the UNIX Epoch | - `'2020-01-31'` <br> - `'2020/01/31'` <br> - `'01/31/2021, 11:03:58'` <br> - `'1 March 2016 15:00'` <br> - `'1 March 2016 3:00 pm'` <br> - `'2012-01-26T13:51:50.417-07:00'` <br> - `'Sun, 11 Jul 2021 03:03:13 GMT'` <br> - `'Thu Jan 26 2017 11:00:00 GMT+1100 (Australian Eastern Daylight Time)'` <br> - `327611110417` |
 | `notes`   | string           | Notes related to the vulnerability.                       |
 

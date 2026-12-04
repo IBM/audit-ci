@@ -37,6 +37,21 @@ describe("Allowlist", () => {
     ]);
   });
 
+  it.each(constructors)("defaults object entries to active through $name", ({ create }) => {
+    const allowlist = create([
+      { axios: { notes: "reviewed" } },
+      { "GHSA-rp65-9cf3-cjxr": { expiry: "2999-02-01T09:00:00Z" } },
+      { "GHSA-74fj-2j2h-c42q|axios>follow-redirects": {} },
+      { "GHSA-3h5v-q93c-6h6q": { expiry: "2000-02-01T09:00:00Z" } },
+      { "GHSA-grv7-fg5c-xmjg": { active: false, expiry: "2999-02-01T09:00:00Z" } },
+      { "GHSA-42xw-2xvc-qx8m": { expiry: "INVALID" } },
+    ]);
+
+    expect(allowlist.modules).to.eql(["axios"]);
+    expect(allowlist.advisories).to.eql(["GHSA-rp65-9cf3-cjxr"]);
+    expect(allowlist.paths).to.eql(["GHSA-74fj-2j2h-c42q|axios>follow-redirects"]);
+  });
+
   it.each(constructors)(
     "checks each key's active and expiry settings through $name",
     ({ create }) => {
