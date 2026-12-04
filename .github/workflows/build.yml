@@ -1,25 +1,72 @@
-# This workflow will run tests using node and then publish a package to GitHub Packages when a release is created
-# For more information see: https://help.github.com/actions/language-and-framework-guides/publishing-nodejs-packages
-
 name: Build and test
+
 on: [push, pull_request]
+
+permissions:
+  contents: read
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
-        node: ["18", "20", "21"]
+        node: ["22", "24", "26"]
     name: Build and test with Node ${{ matrix.node }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
-          registry-url: https://registry.npmjs.org/
-      - run: npm ci
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm run build
-      # Have audit-ci run audit-ci to audit itself :)
-      - run: node ./dist/bin.js --config ./audit-ci.jsonc
       - run: npm run coverage
       - run: npm run lint
-      - run: npm run format -- --check
+      - run: npm run format:check
+
+  package-and-audit:
+    runs-on: ubuntu-latest
+    name: Audit dependencies and build the runtime package
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build
+      # Audit all dependencies using a current npm audit protocol.
+      - run: node ./dist/bin.js --config ./audit-ci.jsonc
+      - run: mkdir runtime-package && npm pack --ignore-scripts --pack-destination runtime-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: audit-ci-v7-runtime
+          path: runtime-package/*.tgz
+          if-no-files-found: error
+
+  runtime-compatibility:
+    needs: [build-and-test, package-and-audit]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["16", "18", "20", "22", "24", "26"]
+    name: Installed package on Node ${{ matrix.node }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: audit-ci-v7-runtime
+          path: runtime-package
+      - run: npm run test:runtime -- ./runtime-package/*.tgz

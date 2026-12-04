@@ -397,7 +397,7 @@ describe("npm7-auditor", () => {
     }
     throw new Error("Expected audit to fail");
   });
-  semver.lt(nodeVersion, "20.0.0") &&
+  if (semver.lt(nodeVersion, "20.0.0")) {
     it("fails with error code ECONNREFUSED on a live site with no registry", async () => {
       try {
         await auditWithFullConfig(
@@ -413,6 +413,7 @@ describe("npm7-auditor", () => {
       }
       throw new Error("Expected audit to fail");
     });
+  }
   it("reports summary with no vulnerabilities when critical devDependency and skip-dev is true", () => {
     const summary = report(
       reportNpmSkipDevelopment,

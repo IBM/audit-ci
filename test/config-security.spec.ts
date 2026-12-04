@@ -1,0 +1,89 @@
+import { spawnSync } from "child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import path from "path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runYargs } from "../lib/config.js";
+
+describe("configuration executable boundary", () => {
+  let directory: string;
+  const originalArgv = process.argv;
+
+  beforeEach(() => {
+    directory = mkdtempSync(path.join(tmpdir(), "audit-ci-config-"));
+  });
+
+  afterEach(() => {
+    process.argv = originalArgv;
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  for (const key of ["_npm", "_pnpm", "_yarn", "_futureExecutable"]) {
+    for (const source of ["file", "cli", "nested"] as const) {
+      it(`rejects ${key} from ${source} before running an auditor`, () => {
+        const marker = path.join(directory, "executed");
+        const payload = `echo compromised > "${marker}"; echo 1.22.19`;
+        const configPath = path.join(directory, "audit-ci.json");
+        writeFileSync(
+          configPath,
+          JSON.stringify(
+            source === "file"
+              ? { [key]: payload }
+              : source === "nested"
+                ? { [key]: { executable: payload } }
+                : {},
+          ),
+        );
+        const cliArguments = [
+          path.resolve("dist/bin.js"),
+          "--config",
+          configPath,
+          "--package-manager",
+          "yarn",
+        ];
+        if (source === "cli") cliArguments.push(`--${key}`, payload);
+        const result = spawnSync(process.execPath, cliArguments, {
+          encoding: "utf8",
+        });
+        expect(result.error).toBeUndefined();
+        expect(result.status).toBe(1);
+        expect(result.stderr).toMatch(/Unknown argument/);
+        expect(existsSync(marker)).toBe(false);
+        expect(result.stdout).not.toContain("Passed");
+      });
+    }
+  }
+
+  for (const extension of ["json", "jsonc", "json5"]) {
+    it(`preserves documented ${extension} configuration and schema metadata`, async () => {
+      const configPath = path.join(directory, `audit-ci.${extension}`);
+      const config = {
+        $schema: "https://example.com/schema.json",
+        high: true,
+        "package-manager": "npm",
+        allowlist: [{ "GHSA-test-test-test": { notes: "reviewed" } }],
+        "extra-args": ["\\--offline"],
+      };
+      writeFileSync(
+        configPath,
+        extension === "json"
+          ? JSON.stringify(config)
+          : `// configuration comment\n${JSON.stringify(config)}`,
+      );
+      process.argv = [process.execPath, "audit-ci", "--config", configPath];
+      const parsed = await runYargs();
+      expect(parsed["package-manager"]).toBe("npm");
+      expect(parsed.levels).toEqual({
+        low: false,
+        moderate: false,
+        high: true,
+        critical: true,
+      });
+      expect(parsed["extra-args"]).toEqual(["--offline"]);
+      expect(parsed.allowlist).toBeDefined();
+      for (const key of ["_npm", "_pnpm", "_yarn", "$schema", "_"]) {
+        expect(parsed).not.toHaveProperty(key);
+      }
+    });
+  }
+});

@@ -82,6 +82,7 @@ export function performAuditTests({
   // function() {} instead of () => {}
   describe(
     `yarn-${majorVersion}-auditor`,
+    { timeout: 10_000 },
     function testYarnAuditor() {
       it("prints full report with critical severity", async () => {
         const summary = await audit(
@@ -318,9 +319,6 @@ export function performAuditTests({
           }),
           (_summary) => _summary,
         ));
-    },
-    {
-      timeout: 10_000,
     },
   );
 }

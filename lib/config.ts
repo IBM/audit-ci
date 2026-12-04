@@ -1,3 +1,4 @@
+import packageJson from "../package.json";
 import { existsSync, readFileSync } from "fs";
 import jju from "jju";
 // eslint-disable-next-line unicorn/import-style
@@ -227,6 +228,9 @@ function mapArgvToAuditCiConfig(argv: AuditCiPreprocessedConfig) {
     critical,
     "package-manager": packageManager,
     directory,
+    report,
+    summary,
+    registry,
   } = argv;
 
   const resolvedPackageManager = resolvePackageManagerType(
@@ -235,7 +239,18 @@ function mapArgvToAuditCiConfig(argv: AuditCiPreprocessedConfig) {
   );
 
   const result: AuditCiFullConfig = {
-    ...argv,
+    // Only documented options may cross the CLI/config-file boundary.
+    // Executable overrides belong to trusted in-process callers and tests.
+    "skip-dev": argv["skip-dev"],
+    "pass-enoaudit": argv["pass-enoaudit"],
+    "retry-count": argv["retry-count"],
+    report,
+    directory,
+    "show-not-found": argv["show-not-found"],
+    "show-found": argv["show-found"],
+    registry,
+    summary,
+    "output-format": argv["output-format"],
     "package-manager": resolvedPackageManager,
     levels: mapVulnerabilityLevelInput({
       low,
@@ -295,6 +310,7 @@ export function mapAuditCiConfigToAuditCiFullConfig(
 
 export async function runYargs(): Promise<AuditCiFullConfig> {
   const { argv } = yargs(hideBin(process.argv))
+    .version(packageJson.version)
     .config("config", (configPath) =>
       // Supports JSON, JSONC, & JSON5
       jju.parse(readFileSync(configPath, "utf8"), {
@@ -304,6 +320,10 @@ export async function runYargs(): Promise<AuditCiFullConfig> {
       }),
     )
     .options({
+      $schema: {
+        type: "string",
+        hidden: true,
+      },
       l: {
         alias: "low",
         default: defaults.low,
@@ -409,6 +429,7 @@ export async function runYargs(): Promise<AuditCiFullConfig> {
         type: "array",
       },
     })
+    .strict()
     .help("help");
 
   // yargs doesn't support aliases + TypeScript

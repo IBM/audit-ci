@@ -6,8 +6,8 @@
     "sourceMap": true,
     "declaration": true,
     "declarationMap": true,
-    // Only needed for tests, disabled in build
-    "resolveJsonModule": false
+    // Bundle the package version into the CLI.
+    "resolveJsonModule": true
   },
   "include": ["lib"]
 }

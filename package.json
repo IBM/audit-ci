@@ -1,6 +1,6 @@
 {
   "name": "audit-ci",
-  "version": "7.1.0",
+  "version": "7.1.1",
   "description": "Audits NPM, Yarn, and PNPM projects in CI environments",
   "license": "Apache-2.0",
   "type": "module",
@@ -51,19 +51,25 @@
     "test": "vitest",
     "coverage": "vitest run --coverage",
     "check-types": "tsc -p tsconfig.json",
-    "schema": "ts-json-schema-generator -p ./docs/schema.d.ts -o ./docs/schema.json -t Schema"
+    "schema": "ts-json-schema-generator -p ./docs/schema.d.ts -o ./docs/schema.json -t Schema",
+    "test:security": "vitest run test/config-security.spec.ts test/yarn-version.spec.ts",
+    "test:package": "node scripts/check-package.cjs",
+    "release:check": "npm run build && npm run lint && npm run check-types && npm run coverage && npm run format:check && npm run test:package",
+    "prepack": "npm run build",
+    "test:runtime": "node scripts/test-runtime.cjs",
+    "format:check": "prettier --check lib test scripts"
   },
   "engines": {
     "node": ">=16"
   },
   "dependencies": {
-    "cross-spawn": "^7.0.3",
+    "cross-spawn": "^7.1.0",
     "escape-string-regexp": "^4.0.0",
     "event-stream": "4.0.1",
     "jju": "^1.4.0",
     "jsonstream-next": "^3.0.0",
     "readline-transform": "1.0.0",
-    "semver": "^7.0.0",
+    "semver": "^7.8.6",
     "tslib": "^2.0.0",
     "yargs": "^17.0.0"
   },
@@ -73,13 +79,13 @@
     "@types/event-stream": "^4.0.5",
     "@types/jju": "^1.4.5",
     "@types/jsonstream-next": "^3.0.3",
-    "@types/node": "^18",
+    "@types/node": "^20.19.43",
     "@types/readline-transform": "^1.0.4",
     "@types/semver": "^7.5.8",
     "@types/yargs": "^17.0.32",
-    "@typescript-eslint/eslint-plugin": "^7.11.0",
-    "@typescript-eslint/parser": "^7.11.0",
-    "@vitest/coverage-v8": "^1.6.0",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "@vitest/coverage-v8": "^4.1.12",
     "audit-types": "^0.6.1",
     "concurrently": "^8.2.2",
     "eslint": "^8.50.0",
@@ -87,9 +93,12 @@
     "eslint-plugin-import": "^2.29.1",
     "eslint-plugin-unicorn": "^48.0.1",
     "prettier": "^3.2.5",
-    "ts-json-schema-generator": "^2.2.0",
-    "tsup": "^8.0.2",
+    "ts-json-schema-generator": "^2.10.0",
+    "tsup": "^9.0.0",
     "typescript": "^5.4.5",
-    "vitest": "^1.6.0"
+    "vitest": "^4.1.12"
+  },
+  "publishConfig": {
+    "tag": "latest"
   }
 }

@@ -68,6 +68,8 @@ export async function auditWithFullConfig(
   const yarnName = isYarnClassic ? `Yarn` : `Yarn Berry`;
 
   function isClassicGuard(
+    // The Yarn version determines the response type.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     response: YarnAudit.AuditResponse | Yarn2And3AuditReport.AuditResponse,
   ): response is YarnAudit.AuditResponse {
     return isYarnClassic;

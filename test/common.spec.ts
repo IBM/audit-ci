@@ -62,15 +62,15 @@ describe("deduplicate", () => {
 
 describe("isGitHubAdvisoryId", () => {
   it("returns true for valid GitHub advisory IDs", () => {
-    expect(isGitHubAdvisoryId("GHSA-qrpm-p2h7-hrv2")).to.be.true;
-    expect(isGitHubAdvisoryId("GHSA-random")).to.be.true; // lazy implementation
-    expect(isGitHubAdvisoryId("GHSA")).to.be.true; // lazy implementation
+    expect(isGitHubAdvisoryId("GHSA-qrpm-p2h7-hrv2")).to.equal(true);
+    expect(isGitHubAdvisoryId("GHSA-random")).to.equal(true); // lazy implementation
+    expect(isGitHubAdvisoryId("GHSA")).to.equal(true); // lazy implementation
   });
   it("returns false for invalid GitHub advisory IDs", () => {
-    expect(isGitHubAdvisoryId("qrpm-p2h7-hrv2")).to.be.false;
+    expect(isGitHubAdvisoryId("qrpm-p2h7-hrv2")).to.equal(false);
     // eslint-disable-next-line unicorn/no-useless-undefined
-    expect(isGitHubAdvisoryId(undefined)).to.be.false;
+    expect(isGitHubAdvisoryId(undefined)).to.equal(false);
     // eslint-disable-next-line unicorn/no-null
-    expect(isGitHubAdvisoryId(null)).to.be.false;
+    expect(isGitHubAdvisoryId(null)).to.equal(false);
   });
 });
