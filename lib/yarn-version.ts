@@ -3,7 +3,12 @@ import semver from "semver";
 
 export const MINIMUM_YARN_CLASSIC_VERSION = "1.12.3";
 export const MINIMUM_YARN_BERRY_VERSION = "2.4.0";
-export const MINIMUM_YARN_BERRY_TREE_REPORT_VERSION = "4.0.0";
+// Yarn 4.0.0 (and 4.0.0-rc.x) `npm audit --json` emits the raw registry
+// advisory bulk response instead of the filtered advisory tree; the tree
+// report (`emitTree`) is only wired to `--json` starting in Yarn 4.0.1.
+// 4.0.0-rc.35 and earlier emit a Yarn 2/3-style `advisories` report, which the
+// non-tree path already handles; semver pre-releases sort below 4.0.1.
+export const MINIMUM_YARN_BERRY_TREE_REPORT_VERSION = "4.0.1";
 
 /** Yarn 4+ emits advisory trees instead of the Yarn 2/3 aggregated report. */
 export function yarnUsesBerryTreeReport(yarnVersion: string | semver.SemVer) {

@@ -117,4 +117,76 @@ describe("runProgram", () => {
     );
     expect(received).toEqual([{ vulnerabilities: {} }]);
   });
+
+  it("rejects a killed process (null exit code) with no output", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        ["-e", "process.kill(process.pid)"],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("rejects a nonzero exit with no parseable output and no stderr", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        ["-e", "process.exit(2)"],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow("exited with code 2");
+  });
+
+  it("rejects a nonzero exit whose only diagnostics are on stderr", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        ["-e", "console.error('fatal registry failure'); process.exit(1)"],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow("fatal registry failure");
+  });
+
+  it("does not reject nonzero exit when a parseable audit result was emitted", async () => {
+    // audit tools exit 1 when vulnerabilities are found
+    const received: unknown[] = [];
+    await runProgram(
+      process.execPath,
+      [
+        "-e",
+        "console.log(JSON.stringify({advisories:{}})); console.error('noise'); process.exit(1)",
+      ],
+      {},
+      (d) => received.push(d),
+      () => {},
+    );
+    expect(received).toEqual([{ advisories: {} }]);
+  });
+
+  it("ignores stderr noise when the command exits zero", async () => {
+    await runProgram(
+      process.execPath,
+      ["-e", "console.error('warning noise'); console.log(JSON.stringify({ok:true}))"],
+      {},
+      () => {},
+      () => {},
+    );
+  });
+
+  it("ignores stderr noise when output exists and exit is nonzero", async () => {
+    await runProgram(
+      process.execPath,
+      ["-e", "console.error('noise'); console.log(JSON.stringify({ok:true})); process.exit(1)"],
+      {},
+      () => {},
+      () => {},
+    );
+  });
 });

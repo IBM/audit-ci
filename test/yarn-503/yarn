@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-/* eslint-disable @typescript-eslint/no-var-requires */
-const path = require("path");
-
-const errorMessagePath = path.resolve(__dirname, "error-message");
-const errorMessage = require(errorMessagePath);
-
-console.error(errorMessage);
+/* eslint-disable */
+// Fake Yarn that fails like an overloaded registry: nothing on stdout, a
+// 503 message on stderr, non-zero exit. `yarn -v` still reports a version.
+if (process.argv.slice(2).includes("-v")) {
+  console.log("4.2.2");
+  process.exit(0);
+}
+console.error('Request failed "503 Service Unavailable"');
 process.exitCode = 1;

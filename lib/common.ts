@@ -129,10 +129,21 @@ export function runProgram(
   let recentMessage: string;
   let errorMessage: string;
   let listenerError: Error | undefined;
+  // A package-manager command can print a fatal error only to stderr (or print
+  // nothing at all) and exit non-zero without emitting any parseable audit
+  // output. Tracking that distinguishes "audit ran, non-zero exit because
+  // vulnerabilities were found" from "audit could not run at all".
+  let sawOutput = false;
+  let exitCode: number | null = null;
+  const stderrText: string[] = [];
   const recordListenerError = (error: unknown) => {
     listenerError ??= error instanceof Error ? error : new Error(String(error));
   };
   proc.stdout.setEncoding("utf8");
+  proc.stderr.setEncoding("utf8");
+  proc.stderr.on("data", (chunk: string) => {
+    stderrText.push(chunk);
+  });
   proc.stdout
     .pipe(
       transform.on("error", (error: unknown) => {
@@ -172,6 +183,7 @@ export function runProgram(
             return;
           }
 
+          sawOutput = true;
           stdoutListener(data);
         } catch (error) {
           recordListenerError(error);
@@ -184,12 +196,27 @@ export function runProgram(
       }),
     );
   return new Promise<void>((resolve, reject) => {
-    proc.on("close", () => {
+    proc.on("close", (code) => {
+      exitCode = code;
       if (listenerError) {
         return reject(listenerError);
       }
       if (errorMessage) {
         return reject(new Error(errorMessage));
+      }
+      // A non-zero exit with no parseable audit output means the audit did not
+      // run; silently passing would hide that from a security check. A
+      // non-zero exit *with* output is normal (vulnerabilities found / registry
+      // error payload), so it is left for the caller to interpret.
+      if (exitCode !== 0 && !sawOutput) {
+        const detail = stderrText.join("").trim();
+        return reject(
+          new Error(
+            detail.length > 0
+              ? detail
+              : `${command} exited with code ${exitCode ?? "unknown"} and no audit output`,
+          ),
+        );
       }
       return resolve();
     });
@@ -214,7 +241,18 @@ export function isGitHubAdvisoryId(id: unknown): id is GitHubAdvisoryId {
 }
 
 export function gitHubAdvisoryUrlToAdvisoryId(url: string): GitHubAdvisoryId {
-  return url.split("/")[4] as GitHubAdvisoryId;
+  const id = url.split("/")[4] ?? "";
+  if (isGitHubAdvisoryId(id)) {
+    return id;
+  }
+  // No GitHub advisory id can be recovered. Do NOT fabricate one from a
+  // partial URL segment (e.g. `detail`, `1234`, `""`): distinct advisories
+  // would share it and `advisoriesFound` is deduplicated by `Set`. Fall back
+  // to a stable, collision-free key instead: the full `url` (unique +
+  // human-readable), or `""` when there is no URL at all. `isGitHubAdvisoryId`
+  // reports that no real GHSA id was recovered; GHSA allowlisting simply won't
+  // match; module/path allowlisting still works. Never `undefined`.
+  return (url || "") as GitHubAdvisoryId;
 }
 
 export function gitHubAdvisoryIdToUrl<T extends string>(

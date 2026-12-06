@@ -8,6 +8,7 @@ import {
 } from "./config.js";
 import Model, { type Summary } from "./model.js";
 import {
+  MINIMUM_YARN_BERRY_TREE_REPORT_VERSION,
   MINIMUM_YARN_BERRY_VERSION,
   MINIMUM_YARN_CLASSIC_VERSION,
   getYarnVersion,
@@ -36,7 +37,26 @@ function mapTreeDependentsToPaths(moduleName: string, dependents?: readonly stri
 }
 
 const printJson = (data: unknown) => {
+  // `JSON.stringify(undefined)` returns `undefined`, which `console.log` prints
+  // verbatim; skip it instead of emitting stray `undefined` lines.
+  if (data === undefined) {
+    return;
+  }
   console.log(JSON.stringify(data, undefined, 2));
+};
+
+/**
+ * Yarn Berry streams diagnostics as NDJSON `Message` objects interleaved with
+ * audit output. `error` messages are handled separately; `info`/`warning`
+ * messages carry no audit data. Anything else with an unrecognized shape must
+ * not be silently dropped from a security check.
+ */
+const isBerryMessage = (line: unknown): line is YarnNpmAuditReport.Message => {
+  if (typeof line !== "object" || line === null || !("type" in line)) {
+    return false;
+  }
+  const { type } = line;
+  return type === "info" || type === "warning" || type === "error";
 };
 
 const isClassicAuditAdvisory = (
@@ -165,6 +185,12 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
           if (reportType === "full") {
             printJson(line);
           }
+          // Only skip recognized Yarn diagnostics; never silently drop output
+          // we cannot interpret (e.g. a raw registry response from a Yarn
+          // version whose audit format we do not understand).
+          if (!isBerryMessage(line)) {
+            throw new Error("Unexpected Yarn 4 output; cannot verify audit results.");
+          }
           return;
         }
         const { value: moduleName, children } = line;
@@ -177,7 +203,9 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
           }
           return;
         }
-        treeCounts[children.Severity]++;
+        if (children.Severity in treeCounts) {
+          treeCounts[children.Severity]++;
+        }
         if (
           reportType === "full" ||
           (reportType === "important" && children.Severity !== "info" && levels[children.Severity])
@@ -231,6 +259,10 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
           for (const advisory of Object.values<Yarn2And3AuditReport.Advisory>(line.advisories)) {
             model.process(advisory);
           }
+        } else if (!isBerryMessage(line) && !("metadata" in line) && !("error" in line)) {
+          // `error` was already handled above; a line with neither `advisories`
+          // nor `metadata` nor diagnostics is a shape we cannot verify.
+          throw new Error("Unexpected Yarn Berry output; cannot verify audit results.");
         }
       }
     } catch (error) {
@@ -284,6 +316,24 @@ export function reportBerry(
 ): Summary {
   const session = createYarnAuditSession(config, "2.4.0");
   session.outListener(output);
+  return session.finish(reporter);
+}
+
+/**
+ * Replay a recorded Yarn 4+ NDJSON advisory-tree stream (one JSON object per
+ * line) through the same session used for live audits. `version` selects the
+ * tree-report code path; it defaults to the minimum supported Yarn 4 version.
+ */
+export function reportBerryTree(
+  lines: readonly unknown[],
+  config: AuditCiFullConfig,
+  reporter: YarnReporter = reportAudit,
+  version = MINIMUM_YARN_BERRY_TREE_REPORT_VERSION,
+): Summary {
+  const session = createYarnAuditSession(config, version);
+  for (const line of lines) {
+    session.outListener(line as Parameters<typeof session.outListener>[0]);
+  }
   return session.finish(reporter);
 }
 
