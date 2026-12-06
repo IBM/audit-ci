@@ -214,10 +214,6 @@ describe("Yarn 4 severity handling", () => {
         Severity: "critical" as never,
         URL: "https://github.com/advisories/GHSA-rvg8-pwq2-xj7q",
       }),
-      advisory({
-        Severity: "mystery" as never,
-        URL: "https://github.com/advisories/GHSA-c6rq-rjc2-86v2",
-      }),
     ]);
     const counts = log.mock.calls
       .map(([l]) => l)
@@ -226,6 +222,39 @@ describe("Yarn 4 severity handling", () => {
     expect(counts).toEqual([
       { vulnerabilities: { info: 0, low: 0, moderate: 1, high: 0, critical: 1 } },
     ]);
+  });
+
+  // An advisory with an absent or unrecognized `Severity` is NOT silently
+  // dropped; `Object.hasOwn` (not `in`/indexing) also blocks inherited keys
+  // (`constructor`, `__proto__`, `toString`, `hasOwnProperty`, ...) from
+  // matching `failingSeverities` or producing `NaN` counts.
+  it.each([
+    "mystery",
+    "information", // NOT a real severity; `info` is (`Severity.Info === "info"`)
+    "",
+    undefined,
+    null,
+    "constructor",
+    "__proto__",
+    "toString",
+    "hasOwnProperty",
+    "valueOf",
+    "MODERATE", // case-sensitive
+  ])("rejects unsupported severity %j", async (severity) => {
+    await expect(
+      audit({ levels: { low: true, moderate: true, high: true, critical: true } }, [
+        advisory({ Severity: severity as never }),
+      ]),
+    ).rejects.toThrow(/[Ss]everity/);
+  });
+
+  it("recognizes `info` severity (not `information`); never a failing level", async () => {
+    const summary = await audit(
+      { levels: { low: true, moderate: true, high: true, critical: true } },
+      [advisory({ Severity: "info" })],
+    );
+    expect(summary.failedLevelsFound).toEqual([]);
+    expect(summary.advisoriesFound).toEqual(["GHSA-3g3m-2fjr-6pw4"]);
   });
 });
 
@@ -749,5 +778,66 @@ describe("audit output vs diagnostics disambiguation", () => {
     await expect(audit({}, [{ metadata: [] }])).rejects.toThrow("cannot verify audit results");
     await expect(audit({}, [{ metadata: null }])).rejects.toThrow("cannot verify audit results");
     log.mockRestore();
+  });
+
+  // Berry `advisories` must be a non-null, non-array `AdvisoryMap`. A raw bulk
+  // report for a vulnerable package NAMED `advisories` produces
+  // `{ advisories: [advisory, ...] }` (array); package names are keys. Without
+  // requiring a non-array object, that branch swallows it AND shadows other
+  // packages' advisories, silently dropping vulnerabilities.
+  it("does not mistake a package named `advisories` (raw bulk array) for a Berry `AdvisoryMap`", async () => {
+    wire.version = "2.4.0";
+    await expect(
+      audit({ levels: { low: true, moderate: true, high: true, critical: true } }, [
+        {
+          advisories: [
+            {
+              id: 1,
+              url: "https://github.com/advisories/GHSA-93q8-gq69-wqmw",
+              title: "low",
+              severity: "low",
+              vulnerable_versions: "*",
+              module_name: "advisories",
+              findings: [{ version: "1", paths: ["advisories"] }],
+            },
+          ],
+        },
+        {
+          somethingCritical: [
+            {
+              id: 2,
+              url: "https://github.com/advisories/GHSA-28xh-wpgr-7fm8",
+              title: "critical",
+              severity: "critical",
+              vulnerable_versions: "*",
+            },
+          ],
+        },
+      ]),
+    ).rejects.toThrow("cannot verify audit results");
+    // array-valued / null `advisories` rejected
+    await expect(audit({}, [{ advisories: [] }])).rejects.toThrow("cannot verify audit results");
+    await expect(audit({}, [{ advisories: null }])).rejects.toThrow("cannot verify audit results");
+  });
+
+  it("recognizes object-valued Berry `advisories` (`AdvisoryMap`)", async () => {
+    wire.version = "2.4.0";
+    const summary = await audit({ levels: { moderate: true } }, [
+      {
+        advisories: {
+          "GHSA-rvg8-pwq2-xj7q": {
+            id: 1,
+            url: "https://github.com/advisories/GHSA-rvg8-pwq2-xj7q",
+            title: "x",
+            severity: "moderate",
+            vulnerable_versions: "*",
+            module_name: "base64url",
+            findings: [{ version: "2.0.0", paths: ["base64url"] }],
+          },
+        },
+        metadata: {},
+      },
+    ]);
+    expect(summary.advisoriesFound).toEqual(["GHSA-rvg8-pwq2-xj7q"]);
   });
 });

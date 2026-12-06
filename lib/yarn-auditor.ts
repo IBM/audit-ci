@@ -66,6 +66,14 @@ const isBerryMessage = (line: unknown): line is YarnNpmAuditReport.Message => {
  * `{ metadata: [advisory, ...] }` (array-valued); that is not audit metadata
  * and must not suppress the fail-closed check. `error` is handled separately.
  */
+const isBerryAdvisories = (line: unknown): line is Yarn2And3AuditReport.Audit => {
+  if (typeof line !== "object" || line === null || !("advisories" in line)) {
+    return false;
+  }
+  const advisories = line.advisories;
+  return typeof advisories === "object" && advisories !== null && !Array.isArray(advisories);
+};
+
 const isBerryMetadata = (line: unknown): boolean => {
   if (typeof line !== "object" || line === null || !("metadata" in line)) {
     return false;
@@ -182,6 +190,8 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
   }
 
   const treeCounts = { info: 0, low: 0, moderate: 0, high: 0, critical: 0 };
+  const isKnownSeverity = (severity: unknown): severity is keyof typeof treeCounts =>
+    typeof severity === "string" && Object.hasOwn(treeCounts, severity);
   function outListener(
     line:
       | YarnAudit.AuditResponse
@@ -218,9 +228,12 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
           }
           return;
         }
-        if (children.Severity in treeCounts) {
-          treeCounts[children.Severity]++;
+        if (!isKnownSeverity(children.Severity)) {
+          throw new Error(
+            `Unsupported Yarn 4 severity ${JSON.stringify(children.Severity)} for ${moduleName}; cannot verify audit results.`,
+          );
         }
+        treeCounts[children.Severity]++;
         if (
           reportType === "full" ||
           (reportType === "important" && children.Severity !== "info" && levels[children.Severity])
@@ -270,7 +283,7 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
       } else {
         printAuditData(line);
 
-        if ("advisories" in line) {
+        if (isBerryAdvisories(line)) {
           for (const advisory of Object.values<Yarn2And3AuditReport.Advisory>(line.advisories)) {
             model.process(advisory);
           }

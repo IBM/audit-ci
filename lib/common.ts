@@ -154,6 +154,11 @@ export function runProgram(
   let sawAuditOutput = false;
   let exitCode: number | null = null;
   const stderrText: string[] = [];
+  // Fallback diagnostic detail for a non-zero exit when there is no subprocess
+  // stderr: a stdout diagnostic (`{message:...ENOTFOUND...}` / `statusCode:404`)
+  // routed to `stderrListener` must still be preserved for error reporting and
+  // `pass-enoaudit`/retry matching (e.g. `not support audit`).
+  let stdoutDiagnostic = "";
   const recordListenerError = (error: unknown) => {
     listenerError ??= error instanceof Error ? error : new Error(String(error));
   };
@@ -193,11 +198,15 @@ export function runProgram(
             data.message.includes("ENOTFOUND")
           ) {
             stderrListener(data.message);
+            stdoutDiagnostic = data.message;
             return;
           }
           // TODO: There are no tests that cover this case, not sure when this happens.
           if (hasStatusCode(data) && data.statusCode === 404) {
             stderrListener(data.message);
+            if (typeof data.message === "string") {
+              stdoutDiagnostic = data.message;
+            }
             return;
           }
 
@@ -234,7 +243,7 @@ export function runProgram(
       // that from a security check. A non-zero exit *with* audit output is
       // normal (vulnerabilities found / registry error payload).
       if (signal !== null || (exitCode !== 0 && !sawAuditOutput)) {
-        const detail = stderrText.join("").trim();
+        const detail = stderrText.join("").trim() || stdoutDiagnostic.trim();
         return reject(
           new Error(
             detail.length > 0

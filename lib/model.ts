@@ -12,6 +12,15 @@ import type { DeepReadonly, DeepWriteable } from "./types.js";
 
 const SUPPORTED_SEVERITY_LEVELS = new Set(["critical", "high", "moderate", "low"]);
 
+// Real advisory severities (incl. `info`, which is never a failing level).
+export const SUPPORTED_ADVISORY_SEVERITIES = new Set([...SUPPORTED_SEVERITY_LEVELS, "info"]);
+
+// `info` is never a failing severity; `failingSeverities` contains only the
+// four real levels. Use `Object.hasOwn` to avoid matching inherited keys.
+function isEnabledFailingSeverity(failingSeverities: Record<string, boolean>, severity: string) {
+  return Object.hasOwn(failingSeverities, severity) && failingSeverities[severity];
+}
+
 const prependPath = <N extends string, C extends string>(newItem: N, currentPath: C): `${N}>${C}` =>
   `${newItem}>${currentPath}`;
 
@@ -94,7 +103,12 @@ class Model {
 
   process(advisory: RawAdvisory) {
     const { severity, module_name: moduleName, findings } = advisory;
-    if (severity !== "info" && !this.failingSeverities[severity]) {
+    if (!SUPPORTED_ADVISORY_SEVERITIES.has(severity)) {
+      throw new Error(
+        `Unsupported severity ${JSON.stringify(severity)} for advisory ${JSON.stringify(moduleName)}; cannot verify audit results.`,
+      );
+    }
+    if (severity !== "info" && !isEnabledFailingSeverity(this.failingSeverities, severity)) {
       return;
     }
 

@@ -220,6 +220,38 @@ describe("runProgram", () => {
     ).rejects.toThrow();
   });
 
+  // A stdout diagnostic routed to `stderrListener` must not lose its message
+  // when the command exits non-zero without separate stderr output.
+  it("preserves an ENOTFOUND stdout diagnostic on nonzero exit without stderr", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        [
+          "-e",
+          "console.log(JSON.stringify({message:'request failed, reason: connect ENOTFOUND registry.example'})); process.exit(1)",
+        ],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow("ENOTFOUND registry.example");
+  });
+
+  it("preserves a statusCode-404 message for `not support audit` matching on nonzero exit", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        [
+          "-e",
+          "console.log(JSON.stringify({statusCode:404, message:'Your registry does not support audit requests'})); process.exit(1)",
+        ],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow("not support audit");
+  });
+
   it("rejects a killed process (null exit code) after emitting partial output", async () => {
     await expect(
       runProgram(
