@@ -13,7 +13,12 @@ const PARTIAL_RETRY_ERROR_MSG = {
   // `Your configured registry (${opts.registry}) may not support audit requests, or the audit endpoint may be temporarily unavailable.`
   // Between them, all three use the phrasing 'not support audit'.
   npm: [`not support audit`],
-  yarn: ["503 Service Unavailable"],
+  // Yarn 4 crashes on a 503 registry response with an uncaught HTTPError whose
+  // text is `Response code 503 (Service Unavailable)`; older versions phrased
+  // it as `Request failed "503 Service Unavailable"`. Keep both, but never
+  // match a bare `503`: Yarn's crash dump embeds the got retry-status list
+  // (`[..., 503, ...]`) on every failure, which would make all errors retryable.
+  yarn: ["503 Service Unavailable", "Response code 503"],
   // TODO: Identify retry-able error message for pnpm
   pnpm: [],
 } as const;

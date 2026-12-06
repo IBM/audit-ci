@@ -153,6 +153,11 @@ describe("Yarn 4 raw registry output", () => {
     await expect(audit({}, [rawBulk])).rejects.toThrow("cannot verify audit results");
   });
 
+  it("tells Yarn 4.0.0 users to upgrade instead of only reporting an unknown shape", async () => {
+    wire.version = "4.0.0";
+    await expect(audit({}, [{}])).rejects.toThrow(/Yarn 4\.0\.1 or later is required/);
+  });
+
   it("rejects unknown shapes on a Yarn 4 tree stream", async () => {
     await expect(audit({}, [{ something: "else" }])).rejects.toThrow("cannot verify audit results");
   });
@@ -177,13 +182,11 @@ describe("Yarn 4 raw registry output", () => {
 
   it("never prints stray `undefined` lines for `metadata`", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
-    // Non-tree Berry path reads `metadata`; a line without it must not print `undefined`.
+    // Non-tree Berry path reads `metadata` from each line; `{advisories: {}}`
+    // has none, so without the `printJson(undefined)` guard this prints
+    // `undefined`.
     wire.version = "2.4.0";
-    await auditWithFullConfig(
-      config({ "package-manager": "yarn", levels: { moderate: true }, "report-type": "summary" }),
-      (s) => s,
-    );
-    // replay a raw line through the recorded path
+    await audit({ "report-type": "summary" }, [{ advisories: {} }]);
     const printed = log.mock.calls.map(([l]) => l);
     expect(printed).not.toContain(undefined);
   });
@@ -206,7 +209,7 @@ describe("Yarn 4 severity handling", () => {
     ]);
   });
 
-  it("does not let unknown severities corrupt `vulnerabilities` counts", async () => {
+  it("counts each known severity exactly once in `vulnerabilities`", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     await audit({ "report-type": "summary" }, [
       advisory({ Severity: "moderate" }),
@@ -675,26 +678,30 @@ describe("Yarn 4 real-world semantics", () => {
 describe("gitHubAdvisoryUrlToAdvisoryId minimal correctness", () => {
   // imported here to keep the Yarn-4 context together
   it("returns parts[4] only for a real GHSA id; otherwise a stable unique key", async () => {
-    const { gitHubAdvisoryUrlToAdvisoryId, isGitHubAdvisoryId } = await import("../lib/common.js");
+    const { gitHubAdvisoryUrlToAdvisoryId, gitHubAdvisoryUrlToAdvisoryKey, isGitHubAdvisoryId } =
+      await import("../lib/common.js");
     expect(gitHubAdvisoryUrlToAdvisoryId("https://github.com/advisories/GHSA-hrpp-h998-j3pp")).toBe(
       "GHSA-hrpp-h998-j3pp",
     );
     expect(
+      gitHubAdvisoryUrlToAdvisoryId("https://nvd.nist.gov/vuln/detail/CVE-2022-24999"),
+    ).toBeUndefined();
+    expect(
       isGitHubAdvisoryId(
-        gitHubAdvisoryUrlToAdvisoryId("https://nvd.nist.gov/vuln/detail/CVE-2022-24999"),
+        gitHubAdvisoryUrlToAdvisoryKey("https://nvd.nist.gov/vuln/detail/CVE-2022-24999"),
       ),
     ).toBe(false);
     // no fabricated partial id ("detail"/"1234"/""): full URL fallback
-    expect(gitHubAdvisoryUrlToAdvisoryId("https://nvd.nist.gov/vuln/detail/CVE-2022-24999")).toBe(
+    expect(gitHubAdvisoryUrlToAdvisoryKey("https://nvd.nist.gov/vuln/detail/CVE-2022-24999")).toBe(
       "https://nvd.nist.gov/vuln/detail/CVE-2022-24999",
     );
-    expect(gitHubAdvisoryUrlToAdvisoryId("https://www.npmjs.com/advisories/1234")).toBe(
+    expect(gitHubAdvisoryUrlToAdvisoryKey("https://www.npmjs.com/advisories/1234")).toBe(
       "https://www.npmjs.com/advisories/1234",
     );
-    expect(gitHubAdvisoryUrlToAdvisoryId("https://example.com/CVE-X")).toBe(
+    expect(gitHubAdvisoryUrlToAdvisoryKey("https://example.com/CVE-X")).toBe(
       "https://example.com/CVE-X",
     );
-    expect(gitHubAdvisoryUrlToAdvisoryId("")).toBe("");
+    expect(gitHubAdvisoryUrlToAdvisoryKey("")).toBe("");
   });
 
   it("does not collapse distinct non-GitHub advisories sharing URL segment 4", async () => {
@@ -778,6 +785,14 @@ describe("audit output vs diagnostics disambiguation", () => {
     await expect(audit({}, [{ metadata: [] }])).rejects.toThrow("cannot verify audit results");
     await expect(audit({}, [{ metadata: null }])).rejects.toThrow("cannot verify audit results");
     log.mockRestore();
+  });
+
+  it("rejects `metadata` without `advisories` instead of counting it as an audit result", async () => {
+    // A truncated stream could end after metadata while claiming vulnerabilities.
+    wire.version = "2.4.0";
+    await expect(audit({}, [{ metadata: { vulnerabilities: { high: 1 } } }])).rejects.toThrow(
+      "cannot verify audit results",
+    );
   });
 
   // Berry `advisories` must be a non-null, non-array `AdvisoryMap`. A raw bulk

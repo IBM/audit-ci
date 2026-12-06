@@ -7,10 +7,10 @@ import { mapAuditCiConfigToAuditCiFullConfig } from "../lib/config.js";
 const directory = path.dirname(url.fileURLToPath(import.meta.url));
 const yarn503 = path.resolve(directory, "yarn-503", "yarn");
 
-// The fake Yarn prints `Request failed "503 Service Unavailable"` only to
-// stderr, emits no parseable stdout, and exits non-zero. Audit-ci must not
-// silently pass; it retries `503 Service Unavailable` and then either fails or
-// (with `pass-enoaudit`) passes loudly. Regression for silent audit failure.
+// The fake Yarn prints `HTTPError: Response code 503 (Service Unavailable)`
+// only to stderr, emits no parseable stdout, and exits non-zero. Audit-ci must
+// not silently pass; it retries the 503 and then either fails or (with
+// `pass-enoaudit`) passes loudly. Regression for silent audit failure.
 const base = () =>
   mapAuditCiConfigToAuditCiFullConfig({
     "package-manager": "yarn",
@@ -24,7 +24,7 @@ describe("Yarn 503 registry failure", () => {
   it("retries then rejects when the audit cannot run", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      await expect(audit(base())).rejects.toThrow("503 Service Unavailable");
+      await expect(audit(base())).rejects.toThrow("Response code 503");
       // retry-count=2 => up to 3 attempts
       const retries = log.mock.calls.filter(([m]) => m === "Retrying audit...").length;
       expect(retries).toBe(2);

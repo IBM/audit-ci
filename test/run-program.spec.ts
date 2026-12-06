@@ -154,6 +154,25 @@ describe("runProgram", () => {
     ).rejects.toThrow("fatal registry failure");
   });
 
+  it("drops long stderr lines but keeps the real error", async () => {
+    const error = await runProgram(
+      process.execPath,
+      [
+        "-e",
+        "console.error('x'.repeat(50000)); console.error('HTTPError: Response code 503 (Service Unavailable)'); process.exit(1)",
+      ],
+      {},
+      () => {},
+      () => {},
+    ).then(
+      () => undefined,
+      (reason: unknown) => reason as Error,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error?.message).toContain("Response code 503");
+    expect(error?.message.length).toBeLessThan(1000);
+  });
+
   it("does not reject nonzero exit when a parseable audit result was emitted", async () => {
     // audit tools exit 1 when vulnerabilities are found
     const received: unknown[] = [];

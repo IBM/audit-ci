@@ -132,6 +132,19 @@ function isDiagnosticMessage(value: unknown): boolean {
   );
 }
 
+/**
+ * Yarn's uncaught-error output includes a code frame whose single line is the
+ * whole minified bundle (tens of KB). Keep the useful error text and drop
+ * pathologically long lines so a failure stays readable.
+ */
+function summarizeStderr(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => line.length <= 2000)
+    .join("\n")
+    .trim();
+}
+
 export function runProgram(
   command: string,
   cliArguments: readonly string[],
@@ -246,7 +259,7 @@ export function runProgram(
         // Include BOTH sources (don't drop stdout diagnostic when any stderr
         // noise exists) so retry matching (`not support audit`, `503`, ...)
         // sees the actual audit failure.
-        const detail = [stderrText.join("").trim(), stdoutDiagnostic.trim()]
+        const detail = [summarizeStderr(stderrText.join("")), stdoutDiagnostic.trim()]
           .filter(Boolean)
           .join("\n");
         return reject(
@@ -281,25 +294,35 @@ export function isGitHubAdvisoryId(id: unknown): id is GitHubAdvisoryId {
   return typeof id === "string" && id.startsWith("GHSA");
 }
 
-export function gitHubAdvisoryUrlToAdvisoryId(url: string): GitHubAdvisoryId {
-  const id = url.split("/")[4] ?? "";
-  if (isGitHubAdvisoryId(id)) {
-    return id;
-  }
-  // No GitHub advisory id can be recovered. Do NOT fabricate one from a
-  // partial URL segment (e.g. `detail`, `1234`, `""`): distinct advisories
-  // would share it and `advisoriesFound` is deduplicated by `Set`. Fall back
-  // to a stable, collision-free key instead: the full `url` (unique +
-  // human-readable), or `""` when there is no URL at all. `isGitHubAdvisoryId`
-  // reports that no real GHSA id was recovered; GHSA allowlisting simply won't
-  // match; module/path allowlisting still works. Never `undefined`.
-  return (url || "") as GitHubAdvisoryId;
+/** Extract the GitHub advisory id from a URL, if it actually contains one. */
+export function gitHubAdvisoryUrlToAdvisoryId(url: string): GitHubAdvisoryId | undefined {
+  const id = url.split("/")[4];
+  return isGitHubAdvisoryId(id) ? id : undefined;
 }
 
-export function gitHubAdvisoryIdToUrl<T extends string>(
-  id: T,
-): `https://github.com/advisories/${T}` {
-  return `https://github.com/advisories/${id}`;
+/**
+ * Stable key for an advisory URL: the GitHub advisory id when the URL has one,
+ * otherwise the full URL (unique + human-readable), or `""` when there is no
+ * URL at all.
+ *
+ * Never fabricate an id from a partial URL segment (e.g. `detail`, `1234`):
+ * distinct advisories would share it and `advisoriesFound` is deduplicated by
+ * `Set`. A non-GitHub key still fails the audit and remains allowlistable by
+ * module/path; GHSA allowlisting simply does not match it.
+ */
+export function gitHubAdvisoryUrlToAdvisoryKey(url: string): string {
+  return gitHubAdvisoryUrlToAdvisoryId(url) ?? (url || "");
+}
+
+/**
+ * GitHub advisory URL when `id` is a real GHSA id; otherwise the identifier is
+ * returned unchanged so failure output never shows a fabricated GitHub URL
+ * (e.g. `https://github.com/advisories/https://nvd.nist.gov/...`).
+ */
+export function gitHubAdvisoryIdToUrl(id: string): string {
+  return typeof id === "string" && isGitHubAdvisoryId(id)
+    ? `https://github.com/advisories/${id}`
+    : (id ?? "");
 }
 
 export function deduplicate(array: readonly string[]) {

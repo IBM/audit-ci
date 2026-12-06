@@ -8,5 +8,5 @@ if (process.argv.slice(2).includes("-v")) {
 }
 // a diagnostic `Message` on stdout must not exempt the nonzero exit.
 console.log(JSON.stringify({ type: "warning", name: null, displayName: "YN0000", indent: "", data: "retrying" }));
-console.error('Request failed "503 Service Unavailable"');
+console.error('HTTPError: Response code 503 (Service Unavailable)');
 process.exitCode = 1;

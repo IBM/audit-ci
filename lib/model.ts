@@ -1,7 +1,7 @@
 import type { GitHubAdvisoryId, NPMAuditReportV2 } from "audit-types";
 import type Allowlist from "./allowlist.js";
 import {
-  gitHubAdvisoryUrlToAdvisoryId,
+  gitHubAdvisoryUrlToAdvisoryKey,
   isGitHubAdvisoryId,
   matchString,
   partition,
@@ -29,7 +29,7 @@ const isVia = <T>(via: T | string): via is T => {
 };
 
 export interface Summary {
-  advisoriesFound: GitHubAdvisoryId[];
+  advisoriesFound: string[];
   failedLevelsFound: ("low" | "moderate" | "high" | "critical")[];
   allowlistedAdvisoriesNotFound: string[];
   allowlistedModulesNotFound: string[];
@@ -42,7 +42,7 @@ export interface Summary {
 
 interface ProcessedAdvisory {
   id: number;
-  github_advisory_id: GitHubAdvisoryId;
+  github_advisory_id: string;
   severity: "critical" | "high" | "moderate" | "low" | "info";
   module_name: string;
   url: string;
@@ -79,7 +79,7 @@ class Model {
   allowlist: Allowlist;
   allowlistedModulesFound: string[];
   allowlistedAdvisoriesFound: GitHubAdvisoryId[];
-  allowlistedPathsFound: `${GitHubAdvisoryId}|${string}`[];
+  allowlistedPathsFound: string[];
   advisoriesFound: ProcessedAdvisory[];
   advisoryPathsFound: string[];
 
@@ -121,16 +121,19 @@ class Model {
 
     const githubAdvisoryId = isGitHubAdvisoryId(advisory.github_advisory_id)
       ? advisory.github_advisory_id
-      : gitHubAdvisoryUrlToAdvisoryId(advisory.url);
+      : gitHubAdvisoryUrlToAdvisoryKey(advisory.url);
 
-    if (this.allowlist.advisories.includes(githubAdvisoryId)) {
+    if (
+      isGitHubAdvisoryId(githubAdvisoryId) &&
+      this.allowlist.advisories.includes(githubAdvisoryId)
+    ) {
       if (!this.allowlistedAdvisoriesFound.includes(githubAdvisoryId)) {
         this.allowlistedAdvisoriesFound.push(githubAdvisoryId);
       }
       return;
     }
 
-    const allowlistedPathsFoundSet = new Set<`${GitHubAdvisoryId}|${string}`>();
+    const allowlistedPathsFoundSet = new Set<string>();
 
     const flattenedPaths = findings.flatMap((finding) => finding.paths);
     const flattenedAllowlist = flattenedPaths.map((path) => `${githubAdvisoryId}|${path}` as const);
@@ -197,7 +200,7 @@ class Model {
           if (!advisoryMap.has(source)) {
             advisoryMap.set(source, {
               id: source,
-              github_advisory_id: gitHubAdvisoryUrlToAdvisoryId(url),
+              github_advisory_id: gitHubAdvisoryUrlToAdvisoryKey(url),
               module_name: name,
               severity: severity,
               url: url,
@@ -285,7 +288,7 @@ class Model {
     return this.getSummary();
   }
 
-  getSummary(advisoryMapper: (advisory: any) => GitHubAdvisoryId = (a) => a.github_advisory_id) {
+  getSummary(advisoryMapper: (advisory: any) => string = (a) => a.github_advisory_id) {
     // Clean up the data structures for more consistent output.
     this.advisoriesFound.sort((a, b) => a.github_advisory_id.localeCompare(b.github_advisory_id));
     this.advisoryPathsFound = [...new Set(this.advisoryPathsFound)].sort((a, b) =>

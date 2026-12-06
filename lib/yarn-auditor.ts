@@ -110,6 +110,15 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
   const isYarnClassic = yarnSupportsClassicAudit(yarnVersion);
   const isYarn4 = yarnUsesBerryTreeReport(yarnVersion);
   const yarnName = isYarnClassic ? `Yarn` : `Yarn Berry`;
+  // Yarn 4.0.0 (and most 4.0.0-rc.x) report in shapes this code cannot verify.
+  // The generic fail-closed message would not tell the user to upgrade.
+  const unexpectedBerryOutput = (detail = "") =>
+    new Error(
+      `Unexpected Yarn Berry output${detail}; cannot verify audit results.` +
+        (!isYarn4 && yarnVersion.startsWith("4.")
+          ? ` Yarn ${yarnVersion} does not emit a supported audit report; Yarn 4.0.1 or later is required.`
+          : ""),
+    );
 
   function isClassicGuard(
     _response: YarnAudit.AuditResponse | Yarn2And3AuditReport.AuditResponse,
@@ -289,21 +298,23 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
         // advisories would be silently skipped. `advisories` must be a
         // non-null, non-array `AdvisoryMap`. (`error` was handled above.)
         if ("advisories" in line && !isBerryAdvisories(line)) {
-          throw new Error(
-            "Unexpected Yarn Berry output: invalid `advisories`; cannot verify audit results.",
-          );
+          throw unexpectedBerryOutput(": invalid `advisories`");
         }
         if (isBerryAdvisories(line)) {
           for (const advisory of Object.values<Yarn2And3AuditReport.Advisory>(line.advisories)) {
             model.process(advisory);
           }
-        } else if (!isBerryMessage(line) && !isBerryMetadata(line) && !("error" in line)) {
-          // `error` was already handled above; a line with neither `advisories`
-          // nor recognized `metadata` nor diagnostics is a shape we cannot
-          // verify. NOTE: `metadata` must be Yarn's audit-metadata object, NOT
-          // a raw bulk entry for a package literally named `metadata`
-          // (`{ metadata: [advisory] }`, array-valued); package names are keys.
-          throw new Error("Unexpected Yarn Berry output; cannot verify audit results.");
+        } else if (isBerryMetadata(line)) {
+          // Yarn always reports `metadata` alongside `advisories`; metadata
+          // alone is a partial/unrecognized stream, not an audit result.
+          // (A raw bulk entry for a package literally named `metadata` is
+          // array-valued and does not match `isBerryMetadata`.) Package names
+          // are keys.
+          throw unexpectedBerryOutput(": `metadata` without `advisories`");
+        } else if (!isBerryMessage(line) && !("error" in line)) {
+          // `error` was already handled above; anything else is a shape we
+          // cannot verify.
+          throw unexpectedBerryOutput();
         }
       }
     } catch (error) {
