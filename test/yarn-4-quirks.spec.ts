@@ -820,6 +820,20 @@ describe("audit output vs diagnostics disambiguation", () => {
     await expect(audit({}, [{ advisories: null }])).rejects.toThrow("cannot verify audit results");
   });
 
+  // A present-but-invalid `advisories` field rejects BEFORE object-valued
+  // `metadata` can suppress the fail-closed check; invalid advisories must
+  // not be silently skipped or let `runProgram` count this as audit output.
+  it.each([
+    { advisories: [{ id: 1 }], metadata: { vulnerabilities: { high: 1 } } },
+    { advisories: [], metadata: { vulnerabilities: { info: 0 } } },
+    { advisories: null, metadata: { vulnerabilities: { info: 0 } } },
+  ])("rejects invalid `advisories` even alongside valid `metadata`: %j", async (line) => {
+    wire.version = "2.4.0";
+    await expect(audit({ levels: { high: true } }, [line])).rejects.toThrow(
+      "cannot verify audit results",
+    );
+  });
+
   it("recognizes object-valued Berry `advisories` (`AdvisoryMap`)", async () => {
     wire.version = "2.4.0";
     const summary = await audit({ levels: { moderate: true } }, [

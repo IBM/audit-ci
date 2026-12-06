@@ -252,6 +252,23 @@ describe("runProgram", () => {
     ).rejects.toThrow("not support audit");
   });
 
+  // Include BOTH stderr noise AND the routed stdout diagnostic in the
+  // rejection message so `not support audit`/`503` retry matching still works.
+  it("keeps stdout diagnostic when stderr also has noise", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        [
+          "-e",
+          "console.log(JSON.stringify({statusCode:404, message:'Your registry does not support audit requests'})); console.error('warning noise'); process.exit(1)",
+        ],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow("not support audit");
+  });
+
   it("rejects a killed process (null exit code) after emitting partial output", async () => {
     await expect(
       runProgram(

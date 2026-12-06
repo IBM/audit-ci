@@ -243,7 +243,12 @@ export function runProgram(
       // that from a security check. A non-zero exit *with* audit output is
       // normal (vulnerabilities found / registry error payload).
       if (signal !== null || (exitCode !== 0 && !sawAuditOutput)) {
-        const detail = stderrText.join("").trim() || stdoutDiagnostic.trim();
+        // Include BOTH sources (don't drop stdout diagnostic when any stderr
+        // noise exists) so retry matching (`not support audit`, `503`, ...)
+        // sees the actual audit failure.
+        const detail = [stderrText.join("").trim(), stdoutDiagnostic.trim()]
+          .filter(Boolean)
+          .join("\n");
         return reject(
           new Error(
             detail.length > 0

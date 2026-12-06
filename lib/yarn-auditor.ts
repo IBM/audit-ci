@@ -283,6 +283,16 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
       } else {
         printAuditData(line);
 
+        // A present-but-invalid `advisories` field must reject BEFORE a valid
+        // `metadata`/diagnostic can suppress the fail-closed check; otherwise
+        // (e.g. `{ advisories: [advisory], metadata: {...} }`, or array/null)
+        // advisories would be silently skipped. `advisories` must be a
+        // non-null, non-array `AdvisoryMap`. (`error` was handled above.)
+        if ("advisories" in line && !isBerryAdvisories(line)) {
+          throw new Error(
+            "Unexpected Yarn Berry output: invalid `advisories`; cannot verify audit results.",
+          );
+        }
         if (isBerryAdvisories(line)) {
           for (const advisory of Object.values<Yarn2And3AuditReport.Advisory>(line.advisories)) {
             model.process(advisory);
