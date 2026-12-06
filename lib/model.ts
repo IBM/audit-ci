@@ -208,7 +208,7 @@ class Model {
         // Did this approach rather than destructuring within the forEach to type vulnerability
         const moduleName = vuln[0];
         const vulnerability = vuln[1];
-        const { via: vias, isDirect } = vulnerability;
+        const { via: vias } = vulnerability;
 
         if (!vias.some(isVia)) {
           continue;
@@ -240,13 +240,15 @@ class Model {
           const result = cVuln.effects.flatMap((effect) =>
             recursiveMagic(parsedOutput.vulnerabilities[effect], newPath),
           );
+          if (cVuln.isDirect) {
+            // A direct dependency also reaches the advisory on its own, without
+            // going through the dependents that list it as an effect.
+            result.push(newPath.slice(0, Math.max(0, newPath.length - 1)));
+          }
           return result;
         };
 
         const result = recursiveMagic(vulnerability, "");
-        if (isDirect) {
-          result.push(moduleName);
-        }
         const advisories = vias
           .filter(isVia)
           .map((via) => via.source)
