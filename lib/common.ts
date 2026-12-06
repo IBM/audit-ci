@@ -117,6 +117,21 @@ function hasStatusCode(value: unknown): value is { statusCode: unknown; message:
   return typeof value === "object" && value !== null && "statusCode" in value;
 }
 
+/**
+ * Yarn Berry `Message` diagnostics (`info`/`warning`, plus `error` handled
+ * downstream) carry no audit data. A stream containing only these + a non-zero
+ * exit is still an audit that did not produce a result. `error` messages throw
+ * in the listener anyway. `npm`-style `{message}` lines are routed separately.
+ */
+function isDiagnosticMessage(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    (value.type === "info" || value.type === "warning")
+  );
+}
+
 export function runProgram(
   command: string,
   cliArguments: readonly string[],
@@ -131,9 +146,12 @@ export function runProgram(
   let listenerError: Error | undefined;
   // A package-manager command can print a fatal error only to stderr (or print
   // nothing at all) and exit non-zero without emitting any parseable audit
-  // output. Tracking that distinguishes "audit ran, non-zero exit because
-  // vulnerabilities were found" from "audit could not run at all".
-  let sawOutput = false;
+  // output. Track recognized *audit results* separately from diagnostic
+  // `Message`s (e.g. Yarn Berry `info`/`warning`, which carry no audit data
+  // and are deliberately ignored downstream): only a real audit result may
+  // exempt a non-zero exit. This distinguishes "audit ran, non-zero exit
+  // because vulnerabilities were found" from "audit could not run at all".
+  let sawAuditOutput = false;
   let exitCode: number | null = null;
   const stderrText: string[] = [];
   const recordListenerError = (error: unknown) => {
@@ -183,8 +201,13 @@ export function runProgram(
             return;
           }
 
-          sawOutput = true;
           stdoutListener(data);
+          // Count output only if it did not throw and is not a bare
+          // diagnostic message; a `Message`-only stream + non-zero exit is
+          // still an audit that did not produce a result.
+          if (!isDiagnosticMessage(data)) {
+            sawAuditOutput = true;
+          }
         } catch (error) {
           recordListenerError(error);
           try {
@@ -196,7 +219,7 @@ export function runProgram(
       }),
     );
   return new Promise<void>((resolve, reject) => {
-    proc.on("close", (code) => {
+    proc.on("close", (code, signal) => {
       exitCode = code;
       if (listenerError) {
         return reject(listenerError);
@@ -204,17 +227,21 @@ export function runProgram(
       if (errorMessage) {
         return reject(new Error(errorMessage));
       }
-      // A non-zero exit with no parseable audit output means the audit did not
-      // run; silently passing would hide that from a security check. A
-      // non-zero exit *with* output is normal (vulnerabilities found / registry
-      // error payload), so it is left for the caller to interpret.
-      if (exitCode !== 0 && !sawOutput) {
+      // A signal-terminated child (`null` exit code) produced an incomplete
+      // stream; unlike a normal vulnerability exit code, reject regardless of
+      // any output already seen. Otherwise a non-zero exit with no recognized
+      // audit output means the audit did not run; silently passing would hide
+      // that from a security check. A non-zero exit *with* audit output is
+      // normal (vulnerabilities found / registry error payload).
+      if (signal !== null || (exitCode !== 0 && !sawAuditOutput)) {
         const detail = stderrText.join("").trim();
         return reject(
           new Error(
             detail.length > 0
               ? detail
-              : `${command} exited with code ${exitCode ?? "unknown"} and no audit output`,
+              : `${command} exited with code ${exitCode ?? `signal ${signal ?? "unknown"}`}${
+                  sawAuditOutput ? "" : " and no audit output"
+                }`,
           ),
         );
       }

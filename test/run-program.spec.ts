@@ -189,4 +189,46 @@ describe("runProgram", () => {
       () => {},
     );
   });
+
+  it("rejects a nonzero exit when only diagnostic messages were emitted", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        [
+          "-e",
+          "console.log(JSON.stringify({type:'warning',name:null,displayName:'YN0000',indent:'',data:'x'})); console.log(JSON.stringify({type:'info',name:null,displayName:'YN0000',indent:'',data:'y'})); console.error('Request failed \"503 Service Unavailable\"'); process.exit(1)",
+        ],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow("503 Service Unavailable");
+  });
+
+  it("does not let diagnostic messages exempt a nonzero exit (no stderr)", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        [
+          "-e",
+          "console.log(JSON.stringify({type:'warning',name:null,displayName:'YN0000',indent:'',data:'x'})); process.exit(1)",
+        ],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow();
+  });
+
+  it("rejects a killed process (null exit code) after emitting partial output", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        ["-e", "console.log(JSON.stringify({advisories:{}})); process.kill(process.pid)"],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow();
+  });
 });

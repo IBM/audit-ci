@@ -12,8 +12,6 @@ import {
 import type * as YarnVersion from "../lib/yarn-version.js";
 import { config, summaryWithDefault, testDirectory } from "./common.js";
 
-// ----- Mocked Yarn 4 stream -------------------------------------------------
-
 const wire = vi.hoisted(() => ({ version: "4.2.2", lines: [] as unknown[], args: [] as string[] }));
 vi.mock("../lib/yarn-version.js", async (importOriginal) => ({
   ...(await importOriginal<typeof YarnVersion>()),
@@ -92,8 +90,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// ----- Version boundary -----------------------------------------------------
-
 describe("Yarn 4 tree-report version boundary", () => {
   it("sets the minimum tree-report version to 4.0.1", () => {
     expect(MINIMUM_YARN_BERRY_TREE_REPORT_VERSION).toBe("4.0.1");
@@ -126,8 +122,6 @@ describe("Yarn 4 tree-report version boundary", () => {
     expect(yarnSupportsAudit("4.0.0-rc.50")).toBe(true);
   });
 });
-
-// ----- Yarn 4.0.0 raw registry output is not silently dropped ---------------
 
 describe("Yarn 4 raw registry output", () => {
   // The exact shape Yarn 4.0.0 and 4.0.0-rc.50 emit with `--json`:
@@ -195,8 +189,6 @@ describe("Yarn 4 raw registry output", () => {
   });
 });
 
-// ----- Severity counting ----------------------------------------------------
-
 describe("Yarn 4 severity handling", () => {
   it("counts info-severity advisories in `vulnerabilities` without failing", async () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -237,8 +229,6 @@ describe("Yarn 4 severity handling", () => {
   });
 });
 
-// ----- Deprecations ---------------------------------------------------------
-
 describe("Yarn 4 synthesized deprecations", () => {
   it.each(["left-pad", "@scope/left-pad", "har-validator"])(
     "skips synthesized `%s (deprecation)` advisories",
@@ -275,8 +265,6 @@ describe("Yarn 4 synthesized deprecations", () => {
   });
 });
 
-// ----- Missing URL / unidentifiable advisories ------------------------------
-
 describe("Yarn 4 advisories without a usable URL", () => {
   it("throws when a failing advisory has no URL and its module is not allowlisted", async () => {
     await expect(audit({}, [advisory({ URL: undefined })])).rejects.toThrow("missing URL");
@@ -301,8 +289,6 @@ describe("Yarn 4 advisories without a usable URL", () => {
     expect(summary.advisoriesFound).toEqual([]);
   });
 });
-
-// ----- Non-GitHub advisory URLs ---------------------------------------------
 
 describe("Yarn 4 advisories with non-GitHub URLs", () => {
   // A private registry's bulk endpoint may return a `url` that is not
@@ -333,8 +319,6 @@ describe("Yarn 4 advisories with non-GitHub URLs", () => {
     expect(summary.allowlistedAdvisoriesFound).toEqual([]);
   });
 });
-
-// ----- Path allowlisting on Yarn 4 dependent locators -----------------------
 
 describe("Yarn 4 dependent locator -> advisory path mapping", () => {
   it.each([
@@ -463,8 +447,6 @@ const readNdjson = (path: string) =>
     .split("\n")
     .map((l) => JSON.parse(l) as unknown);
 
-// ----- Real captured Yarn 4.2.2 output --------------------------------------
-
 describe("recorded real Yarn 4.2.2 output", () => {
   it("replays a captured single-package audit (`test/yarn-4-moderate`)", () => {
     const summary = reportBerryTree(
@@ -520,8 +502,6 @@ describe("recorded real Yarn 4.2.2 output", () => {
   });
 });
 
-// ----- `reportBerryTree` recorded-stream API --------------------------------
-
 describe("reportBerryTree", () => {
   it("defaults to the minimum tree-report version", () => {
     const summary = reportBerryTree(
@@ -542,8 +522,6 @@ describe("reportBerryTree", () => {
     expect(summary.failedLevelsFound).toEqual(["moderate"]);
   });
 });
-
-// ----- `report-type` and `output-format` for Yarn 4 -------------------------
 
 describe("Yarn 4 report types", () => {
   it.each(["summary", "important"] as const)(
@@ -569,8 +547,6 @@ describe("Yarn 4 report types", () => {
     ).toEqual([]);
   });
 });
-
-// ----- skip-dev / extra-args / registry passthrough -------------------------
 
 async function captureArgs(options: AuditOptions) {
   wire.args = [];
@@ -610,8 +586,6 @@ describe("Yarn 4 CLI argument construction", () => {
     expect(warn).toHaveBeenCalled();
   });
 });
-
-// ----- Known Yarn 4 semantics discovered during investigation --------------
 
 describe("Yarn 4 real-world semantics", () => {
   // `info`-severity advisories are never a failing level (`failedLevelsFound`
@@ -668,8 +642,6 @@ describe("Yarn 4 real-world semantics", () => {
     ]);
   });
 });
-
-// ----- Minimal correctness for non-GitHub advisory URLs --------------------
 
 describe("gitHubAdvisoryUrlToAdvisoryId minimal correctness", () => {
   // imported here to keep the Yarn-4 context together
@@ -729,5 +701,53 @@ describe("gitHubAdvisoryUrlToAdvisoryId minimal correctness", () => {
       (await audit({ allowlist: new Allowlist(["GHSA-3g3m-2fjr-6pw4"]) }, [advisory({ URL: url })]))
         .advisoriesFound.length,
     ).toBe(1);
+  });
+});
+
+describe("audit output vs diagnostics disambiguation", () => {
+  // A `Message`-only stream + non-zero exit must not be treated as a
+  // successful audit (`runProgram` `sawAuditOutput`); covered in
+  // test/run-program.spec.ts. Signal termination rejects regardless of output;
+  // covered in test/run-program.spec.ts.
+  it("does not mistake a package named `metadata` (raw bulk `{metadata:[advisory]}`) for audit metadata", async () => {
+    // `metadata` raw-bulk package; NOT recognized Berry audit `metadata`.
+    // (Yarn 4.0.0 raw `reportJson(C)` / custom registry shapes; <4.0.1 non-tree path.)
+    wire.version = "2.4.0";
+    const rawBulkPackageNamedMetadata = {
+      metadata: [
+        {
+          id: 1,
+          url: "https://github.com/advisories/GHSA-rvg8-pwq2-xj7q",
+          title: "Out-of-bounds Read",
+          severity: "high",
+          vulnerable_versions: "<3.0.0",
+        },
+      ],
+    };
+    await expect(audit({}, [rawBulkPackageNamedMetadata])).rejects.toThrow(
+      "cannot verify audit results",
+    );
+  });
+
+  it("recognizes object-valued Berry audit `metadata`, not array/null", async () => {
+    wire.version = "2.4.0";
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    // real Berry `metadata` object is recognized (not rejected)
+    await audit({}, [
+      {
+        advisories: {},
+        metadata: {
+          vulnerabilities: { info: 0, low: 0, moderate: 0, high: 0, critical: 0 },
+          dependencies: 0,
+          devDependencies: 0,
+          optionalDependencies: 0,
+          totalDependencies: 0,
+        },
+      },
+    ]);
+    // array-valued `metadata` is rejected
+    await expect(audit({}, [{ metadata: [] }])).rejects.toThrow("cannot verify audit results");
+    await expect(audit({}, [{ metadata: null }])).rejects.toThrow("cannot verify audit results");
+    log.mockRestore();
   });
 });

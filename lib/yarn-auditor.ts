@@ -59,6 +59,21 @@ const isBerryMessage = (line: unknown): line is YarnNpmAuditReport.Message => {
   return type === "info" || type === "warning" || type === "error";
 };
 
+/**
+ * Recognized Yarn Berry `metadata` audit report: an object `metadata` value
+ * (`{ vulnerabilities, dependencies, ... }`), NOT `undefined`/`null`, NOT an
+ * array. A raw bulk-registry package literally named `metadata` produces
+ * `{ metadata: [advisory, ...] }` (array-valued); that is not audit metadata
+ * and must not suppress the fail-closed check. `error` is handled separately.
+ */
+const isBerryMetadata = (line: unknown): boolean => {
+  if (typeof line !== "object" || line === null || !("metadata" in line)) {
+    return false;
+  }
+  const metadata = line.metadata;
+  return typeof metadata === "object" && metadata !== null && !Array.isArray(metadata);
+};
+
 const isClassicAuditAdvisory = (
   data: unknown,
   type: unknown,
@@ -259,9 +274,12 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
           for (const advisory of Object.values<Yarn2And3AuditReport.Advisory>(line.advisories)) {
             model.process(advisory);
           }
-        } else if (!isBerryMessage(line) && !("metadata" in line) && !("error" in line)) {
+        } else if (!isBerryMessage(line) && !isBerryMetadata(line) && !("error" in line)) {
           // `error` was already handled above; a line with neither `advisories`
-          // nor `metadata` nor diagnostics is a shape we cannot verify.
+          // nor recognized `metadata` nor diagnostics is a shape we cannot
+          // verify. NOTE: `metadata` must be Yarn's audit-metadata object, NOT
+          // a raw bulk entry for a package literally named `metadata`
+          // (`{ metadata: [advisory] }`, array-valued); package names are keys.
           throw new Error("Unexpected Yarn Berry output; cannot verify audit results.");
         }
       }
