@@ -11,10 +11,13 @@ import untypedReportNpmLow from "./npm-low/npm7-output.json" with { type: "json"
 import untypedReportNpmModerateSeverity from "./npm-moderate/npm7-output.json" with { type: "json" };
 import untypedReportNpmNone from "./npm-none/npm7-output.json" with { type: "json" };
 import untypedReportNpmSkipDevelopment from "./npm-skip-dev/npm-output.json" with { type: "json" };
+import untypedReportNpmDirectAndTransitive from "./npm7-direct-and-transitive/npm7-output.json" with { type: "json" };
 
 const reportNpmAllowlistedPath =
   untypedReportNpmAllowlistedPath as unknown as NPMAuditReportV2.Audit;
 const reportNpmCritical = untypedReportNpmCritical as unknown as NPMAuditReportV2.Audit;
+const reportNpmDirectAndTransitive =
+  untypedReportNpmDirectAndTransitive as unknown as NPMAuditReportV2.Audit;
 const reportNpmHighSeverity = untypedReportNpmHighSeverity as unknown as NPMAuditReportV2.Audit;
 const reportNpmLow = untypedReportNpmLow as unknown as NPMAuditReportV2.Audit;
 const reportNpmModerateSeverity =
@@ -338,6 +341,45 @@ describe("npm7-auditor", () => {
           "GHSA-pw2r-vq6v-hr8c|axios>follow-redirects",
           "GHSA-pw2r-vq6v-hr8c|github-build>axios>follow-redirects",
         ],
+      }),
+    );
+  });
+  it("reports both the direct and transitive paths to an advisory", () => {
+    const summary = report(
+      reportNpmDirectAndTransitive,
+      config({
+        directory: testDirectory("npm7-direct-and-transitive"),
+        levels: { high: true },
+      }),
+      (_summary) => _summary,
+    );
+    expect(summary).to.eql(
+      summaryWithDefault({
+        failedLevelsFound: ["high"],
+        advisoriesFound: ["GHSA-rp65-9cf3-cjxr"],
+        advisoryPathsFound: [
+          "GHSA-rp65-9cf3-cjxr|css-select>nth-check",
+          "GHSA-rp65-9cf3-cjxr|renderkid>css-select>nth-check",
+        ],
+      }),
+    );
+  });
+  it("does not allowlist an advisory when only one of its paths is allowlisted", () => {
+    const summary = report(
+      reportNpmDirectAndTransitive,
+      config({
+        directory: testDirectory("npm7-direct-and-transitive"),
+        levels: { high: true },
+        allowlist: new Allowlist(["GHSA-rp65-9cf3-cjxr|renderkid>css-select>nth-check"]),
+      }),
+      (_summary) => _summary,
+    );
+    expect(summary).to.eql(
+      summaryWithDefault({
+        failedLevelsFound: ["high"],
+        advisoriesFound: ["GHSA-rp65-9cf3-cjxr"],
+        allowlistedPathsFound: ["GHSA-rp65-9cf3-cjxr|renderkid>css-select>nth-check"],
+        advisoryPathsFound: ["GHSA-rp65-9cf3-cjxr|css-select>nth-check"],
       }),
     );
   });

@@ -1,0 +1,96 @@
+{
+  "auditReportVersion": 2,
+  "vulnerabilities": {
+    "css-select": {
+      "name": "css-select",
+      "severity": "high",
+      "isDirect": true,
+      "via": [
+        "nth-check"
+      ],
+      "effects": [
+        "renderkid"
+      ],
+      "range": "<=3.1.0",
+      "nodes": [
+        "node_modules/css-select"
+      ],
+      "fixAvailable": {
+        "name": "css-select",
+        "version": "7.0.0",
+        "isSemVerMajor": true
+      }
+    },
+    "nth-check": {
+      "name": "nth-check",
+      "severity": "high",
+      "isDirect": false,
+      "via": [
+        {
+          "source": 1095141,
+          "name": "nth-check",
+          "dependency": "nth-check",
+          "title": "Inefficient Regular Expression Complexity in nth-check",
+          "url": "https://github.com/advisories/GHSA-rp65-9cf3-cjxr",
+          "severity": "high",
+          "cwe": [
+            "CWE-1333"
+          ],
+          "cvss": {
+            "score": 7.5,
+            "vectorString": "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:H"
+          },
+          "range": "<2.0.1"
+        }
+      ],
+      "effects": [
+        "css-select"
+      ],
+      "range": "<2.0.1",
+      "nodes": [
+        "node_modules/nth-check"
+      ],
+      "fixAvailable": {
+        "name": "css-select",
+        "version": "7.0.0",
+        "isSemVerMajor": true
+      }
+    },
+    "renderkid": {
+      "name": "renderkid",
+      "severity": "high",
+      "isDirect": true,
+      "via": [
+        "css-select"
+      ],
+      "effects": [],
+      "range": "1.0.0 - 2.0.5",
+      "nodes": [
+        "node_modules/renderkid"
+      ],
+      "fixAvailable": {
+        "name": "renderkid",
+        "version": "2.0.7",
+        "isSemVerMajor": false
+      }
+    }
+  },
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 3,
+      "critical": 0,
+      "total": 3
+    },
+    "dependencies": {
+      "prod": 10,
+      "dev": 13,
+      "optional": 0,
+      "peer": 0,
+      "peerOptional": 0,
+      "total": 22
+    }
+  }
+}
