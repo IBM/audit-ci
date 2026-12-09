@@ -1,7 +1,7 @@
 import type { GitHubAdvisoryId, NPMAuditReportV2 } from "audit-types";
 import type Allowlist from "./allowlist.js";
 import {
-  gitHubAdvisoryUrlToAdvisoryId,
+  gitHubAdvisoryUrlToAdvisoryKey,
   isGitHubAdvisoryId,
   matchString,
   partition,
@@ -12,6 +12,15 @@ import type { DeepReadonly, DeepWriteable } from "./types.js";
 
 const SUPPORTED_SEVERITY_LEVELS = new Set(["critical", "high", "moderate", "low"]);
 
+// Real advisory severities (incl. `info`, which is never a failing level).
+export const SUPPORTED_ADVISORY_SEVERITIES = new Set([...SUPPORTED_SEVERITY_LEVELS, "info"]);
+
+// `info` is never a failing severity; `failingSeverities` contains only the
+// four real levels. Use `Object.hasOwn` to avoid matching inherited keys.
+function isEnabledFailingSeverity(failingSeverities: Record<string, boolean>, severity: string) {
+  return Object.hasOwn(failingSeverities, severity) && failingSeverities[severity];
+}
+
 const prependPath = <N extends string, C extends string>(newItem: N, currentPath: C): `${N}>${C}` =>
   `${newItem}>${currentPath}`;
 
@@ -20,7 +29,7 @@ const isVia = <T>(via: T | string): via is T => {
 };
 
 export interface Summary {
-  advisoriesFound: GitHubAdvisoryId[];
+  advisoriesFound: string[];
   failedLevelsFound: ("low" | "moderate" | "high" | "critical")[];
   allowlistedAdvisoriesNotFound: string[];
   allowlistedModulesNotFound: string[];
@@ -33,7 +42,7 @@ export interface Summary {
 
 interface ProcessedAdvisory {
   id: number;
-  github_advisory_id: GitHubAdvisoryId;
+  github_advisory_id: string;
   severity: "critical" | "high" | "moderate" | "low" | "info";
   module_name: string;
   url: string;
@@ -70,7 +79,7 @@ class Model {
   allowlist: Allowlist;
   allowlistedModulesFound: string[];
   allowlistedAdvisoriesFound: GitHubAdvisoryId[];
-  allowlistedPathsFound: `${GitHubAdvisoryId}|${string}`[];
+  allowlistedPathsFound: string[];
   advisoriesFound: ProcessedAdvisory[];
   advisoryPathsFound: string[];
 
@@ -94,7 +103,12 @@ class Model {
 
   process(advisory: RawAdvisory) {
     const { severity, module_name: moduleName, findings } = advisory;
-    if (severity !== "info" && !this.failingSeverities[severity]) {
+    if (!SUPPORTED_ADVISORY_SEVERITIES.has(severity)) {
+      throw new Error(
+        `Unsupported severity ${JSON.stringify(severity)} for advisory ${JSON.stringify(moduleName)}; cannot verify audit results.`,
+      );
+    }
+    if (severity !== "info" && !isEnabledFailingSeverity(this.failingSeverities, severity)) {
       return;
     }
 
@@ -107,16 +121,19 @@ class Model {
 
     const githubAdvisoryId = isGitHubAdvisoryId(advisory.github_advisory_id)
       ? advisory.github_advisory_id
-      : gitHubAdvisoryUrlToAdvisoryId(advisory.url);
+      : gitHubAdvisoryUrlToAdvisoryKey(advisory.url);
 
-    if (this.allowlist.advisories.includes(githubAdvisoryId)) {
+    if (
+      isGitHubAdvisoryId(githubAdvisoryId) &&
+      this.allowlist.advisories.includes(githubAdvisoryId)
+    ) {
       if (!this.allowlistedAdvisoriesFound.includes(githubAdvisoryId)) {
         this.allowlistedAdvisoriesFound.push(githubAdvisoryId);
       }
       return;
     }
 
-    const allowlistedPathsFoundSet = new Set<`${GitHubAdvisoryId}|${string}`>();
+    const allowlistedPathsFoundSet = new Set<string>();
 
     const flattenedPaths = findings.flatMap((finding) => finding.paths);
     const flattenedAllowlist = flattenedPaths.map((path) => `${githubAdvisoryId}|${path}` as const);
@@ -183,7 +200,7 @@ class Model {
           if (!advisoryMap.has(source)) {
             advisoryMap.set(source, {
               id: source,
-              github_advisory_id: gitHubAdvisoryUrlToAdvisoryId(url),
+              github_advisory_id: gitHubAdvisoryUrlToAdvisoryKey(url),
               module_name: name,
               severity: severity,
               url: url,
@@ -273,7 +290,7 @@ class Model {
     return this.getSummary();
   }
 
-  getSummary(advisoryMapper: (advisory: any) => GitHubAdvisoryId = (a) => a.github_advisory_id) {
+  getSummary(advisoryMapper: (advisory: any) => string = (a) => a.github_advisory_id) {
     // Clean up the data structures for more consistent output.
     this.advisoriesFound.sort((a, b) => a.github_advisory_id.localeCompare(b.github_advisory_id));
     this.advisoryPathsFound = [...new Set(this.advisoryPathsFound)].sort((a, b) =>

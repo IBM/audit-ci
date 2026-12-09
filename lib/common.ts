@@ -117,6 +117,34 @@ function hasStatusCode(value: unknown): value is { statusCode: unknown; message:
   return typeof value === "object" && value !== null && "statusCode" in value;
 }
 
+/**
+ * Yarn Berry `Message` diagnostics (`info`/`warning`, plus `error` handled
+ * downstream) carry no audit data. A stream containing only these + a non-zero
+ * exit is still an audit that did not produce a result. `error` messages throw
+ * in the listener anyway. `npm`-style `{message}` lines are routed separately.
+ */
+function isDiagnosticMessage(value: unknown): boolean {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "type" in value &&
+    (value.type === "info" || value.type === "warning")
+  );
+}
+
+/**
+ * Yarn's uncaught-error output includes a code frame whose single line is the
+ * whole minified bundle (tens of KB). Keep the useful error text and drop
+ * pathologically long lines so a failure stays readable.
+ */
+function summarizeStderr(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => line.length <= 2000)
+    .join("\n")
+    .trim();
+}
+
 export function runProgram(
   command: string,
   cliArguments: readonly string[],
@@ -129,10 +157,29 @@ export function runProgram(
   let recentMessage: string;
   let errorMessage: string;
   let listenerError: Error | undefined;
+  // A package-manager command can print a fatal error only to stderr (or print
+  // nothing at all) and exit non-zero without emitting any parseable audit
+  // output. Track recognized *audit results* separately from diagnostic
+  // `Message`s (e.g. Yarn Berry `info`/`warning`, which carry no audit data
+  // and are deliberately ignored downstream): only a real audit result may
+  // exempt a non-zero exit. This distinguishes "audit ran, non-zero exit
+  // because vulnerabilities were found" from "audit could not run at all".
+  let sawAuditOutput = false;
+  let exitCode: number | null = null;
+  const stderrText: string[] = [];
+  // Fallback diagnostic detail for a non-zero exit when there is no subprocess
+  // stderr: a stdout diagnostic (`{message:...ENOTFOUND...}` / `statusCode:404`)
+  // routed to `stderrListener` must still be preserved for error reporting and
+  // `pass-enoaudit`/retry matching (e.g. `not support audit`).
+  let stdoutDiagnostic = "";
   const recordListenerError = (error: unknown) => {
     listenerError ??= error instanceof Error ? error : new Error(String(error));
   };
   proc.stdout.setEncoding("utf8");
+  proc.stderr.setEncoding("utf8");
+  proc.stderr.on("data", (chunk: string) => {
+    stderrText.push(chunk);
+  });
   proc.stdout
     .pipe(
       transform.on("error", (error: unknown) => {
@@ -164,15 +211,25 @@ export function runProgram(
             data.message.includes("ENOTFOUND")
           ) {
             stderrListener(data.message);
+            stdoutDiagnostic = data.message;
             return;
           }
           // TODO: There are no tests that cover this case, not sure when this happens.
           if (hasStatusCode(data) && data.statusCode === 404) {
             stderrListener(data.message);
+            if (typeof data.message === "string") {
+              stdoutDiagnostic = data.message;
+            }
             return;
           }
 
           stdoutListener(data);
+          // Count output only if it did not throw and is not a bare
+          // diagnostic message; a `Message`-only stream + non-zero exit is
+          // still an audit that did not produce a result.
+          if (!isDiagnosticMessage(data)) {
+            sawAuditOutput = true;
+          }
         } catch (error) {
           recordListenerError(error);
           try {
@@ -184,12 +241,36 @@ export function runProgram(
       }),
     );
   return new Promise<void>((resolve, reject) => {
-    proc.on("close", () => {
+    proc.on("close", (code, signal) => {
+      exitCode = code;
       if (listenerError) {
         return reject(listenerError);
       }
       if (errorMessage) {
         return reject(new Error(errorMessage));
+      }
+      // A signal-terminated child (`null` exit code) produced an incomplete
+      // stream; unlike a normal vulnerability exit code, reject regardless of
+      // any output already seen. Otherwise a non-zero exit with no recognized
+      // audit output means the audit did not run; silently passing would hide
+      // that from a security check. A non-zero exit *with* audit output is
+      // normal (vulnerabilities found / registry error payload).
+      if (signal !== null || (exitCode !== 0 && !sawAuditOutput)) {
+        // Include BOTH sources (don't drop stdout diagnostic when any stderr
+        // noise exists) so retry matching (`not support audit`, `503`, ...)
+        // sees the actual audit failure.
+        const detail = [summarizeStderr(stderrText.join("")), stdoutDiagnostic.trim()]
+          .filter(Boolean)
+          .join("\n");
+        return reject(
+          new Error(
+            detail.length > 0
+              ? detail
+              : `${command} exited with code ${exitCode ?? `signal ${signal ?? "unknown"}`}${
+                  sawAuditOutput ? "" : " and no audit output"
+                }`,
+          ),
+        );
       }
       return resolve();
     });
@@ -213,14 +294,35 @@ export function isGitHubAdvisoryId(id: unknown): id is GitHubAdvisoryId {
   return typeof id === "string" && id.startsWith("GHSA");
 }
 
-export function gitHubAdvisoryUrlToAdvisoryId(url: string): GitHubAdvisoryId {
-  return url.split("/")[4] as GitHubAdvisoryId;
+/** Extract the GitHub advisory id from a URL, if it actually contains one. */
+export function gitHubAdvisoryUrlToAdvisoryId(url: string): GitHubAdvisoryId | undefined {
+  const id = url.split("/")[4];
+  return isGitHubAdvisoryId(id) ? id : undefined;
 }
 
-export function gitHubAdvisoryIdToUrl<T extends string>(
-  id: T,
-): `https://github.com/advisories/${T}` {
-  return `https://github.com/advisories/${id}`;
+/**
+ * Stable key for an advisory URL: the GitHub advisory id when the URL has one,
+ * otherwise the full URL (unique + human-readable), or `""` when there is no
+ * URL at all.
+ *
+ * Never fabricate an id from a partial URL segment (e.g. `detail`, `1234`):
+ * distinct advisories would share it and `advisoriesFound` is deduplicated by
+ * `Set`. A non-GitHub key still fails the audit and remains allowlistable by
+ * module/path; GHSA allowlisting simply does not match it.
+ */
+export function gitHubAdvisoryUrlToAdvisoryKey(url: string): string {
+  return gitHubAdvisoryUrlToAdvisoryId(url) ?? (url || "");
+}
+
+/**
+ * GitHub advisory URL when `id` is a real GHSA id; otherwise the identifier is
+ * returned unchanged so failure output never shows a fabricated GitHub URL
+ * (e.g. `https://github.com/advisories/https://nvd.nist.gov/...`).
+ */
+export function gitHubAdvisoryIdToUrl(id: string): string {
+  return typeof id === "string" && isGitHubAdvisoryId(id)
+    ? `https://github.com/advisories/${id}`
+    : (id ?? "");
 }
 
 export function deduplicate(array: readonly string[]) {

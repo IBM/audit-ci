@@ -5,6 +5,7 @@ export { runAuditCi } from "./audit-ci.js";
 export {
   gitHubAdvisoryIdToUrl,
   gitHubAdvisoryUrlToAdvisoryId,
+  gitHubAdvisoryUrlToAdvisoryKey,
   isGitHubAdvisoryId,
   type ReportConfig,
 } from "./common.js";

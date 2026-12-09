@@ -8,6 +8,7 @@ import {
 } from "./config.js";
 import Model, { type Summary } from "./model.js";
 import {
+  MINIMUM_YARN_BERRY_TREE_REPORT_VERSION,
   MINIMUM_YARN_BERRY_VERSION,
   MINIMUM_YARN_CLASSIC_VERSION,
   getYarnVersion,
@@ -36,7 +37,49 @@ function mapTreeDependentsToPaths(moduleName: string, dependents?: readonly stri
 }
 
 const printJson = (data: unknown) => {
+  // `JSON.stringify(undefined)` returns `undefined`, which `console.log` prints
+  // verbatim; skip it instead of emitting stray `undefined` lines.
+  if (data === undefined) {
+    return;
+  }
   console.log(JSON.stringify(data, undefined, 2));
+};
+
+/**
+ * Yarn Berry streams diagnostics as NDJSON `Message` objects interleaved with
+ * audit output. `error` messages are handled separately; `info`/`warning`
+ * messages carry no audit data. Anything else with an unrecognized shape must
+ * not be silently dropped from a security check.
+ */
+const isBerryMessage = (line: unknown): line is YarnNpmAuditReport.Message => {
+  if (typeof line !== "object" || line === null || !("type" in line)) {
+    return false;
+  }
+  const { type } = line;
+  return type === "info" || type === "warning" || type === "error";
+};
+
+/**
+ * Recognized Yarn Berry `metadata` audit report: an object `metadata` value
+ * (`{ vulnerabilities, dependencies, ... }`), NOT `undefined`/`null`, NOT an
+ * array. A raw bulk-registry package literally named `metadata` produces
+ * `{ metadata: [advisory, ...] }` (array-valued); that is not audit metadata
+ * and must not suppress the fail-closed check. `error` is handled separately.
+ */
+const isBerryAdvisories = (line: unknown): line is Yarn2And3AuditReport.Audit => {
+  if (typeof line !== "object" || line === null || !("advisories" in line)) {
+    return false;
+  }
+  const advisories = line.advisories;
+  return typeof advisories === "object" && advisories !== null && !Array.isArray(advisories);
+};
+
+const isBerryMetadata = (line: unknown): boolean => {
+  if (typeof line !== "object" || line === null || !("metadata" in line)) {
+    return false;
+  }
+  const metadata = line.metadata;
+  return typeof metadata === "object" && metadata !== null && !Array.isArray(metadata);
 };
 
 const isClassicAuditAdvisory = (
@@ -67,6 +110,15 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
   const isYarnClassic = yarnSupportsClassicAudit(yarnVersion);
   const isYarn4 = yarnUsesBerryTreeReport(yarnVersion);
   const yarnName = isYarnClassic ? `Yarn` : `Yarn Berry`;
+  // Yarn 4.0.0 (and most 4.0.0-rc.x) report in shapes this code cannot verify.
+  // The generic fail-closed message would not tell the user to upgrade.
+  const unexpectedBerryOutput = (detail = "") =>
+    new Error(
+      `Unexpected Yarn Berry output${detail}; cannot verify audit results.` +
+        (!isYarn4 && yarnVersion.startsWith("4.")
+          ? ` Yarn ${yarnVersion} does not emit a supported audit report; Yarn 4.0.1 or later is required.`
+          : ""),
+    );
 
   function isClassicGuard(
     _response: YarnAudit.AuditResponse | Yarn2And3AuditReport.AuditResponse,
@@ -147,6 +199,8 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
   }
 
   const treeCounts = { info: 0, low: 0, moderate: 0, high: 0, critical: 0 };
+  const isKnownSeverity = (severity: unknown): severity is keyof typeof treeCounts =>
+    typeof severity === "string" && Object.hasOwn(treeCounts, severity);
   function outListener(
     line:
       | YarnAudit.AuditResponse
@@ -165,6 +219,12 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
           if (reportType === "full") {
             printJson(line);
           }
+          // Only skip recognized Yarn diagnostics; never silently drop output
+          // we cannot interpret (e.g. a raw registry response from a Yarn
+          // version whose audit format we do not understand).
+          if (!isBerryMessage(line)) {
+            throw new Error("Unexpected Yarn 4 output; cannot verify audit results.");
+          }
           return;
         }
         const { value: moduleName, children } = line;
@@ -176,6 +236,11 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
             printJson(line);
           }
           return;
+        }
+        if (!isKnownSeverity(children.Severity)) {
+          throw new Error(
+            `Unsupported Yarn 4 severity ${JSON.stringify(children.Severity)} for ${moduleName}; cannot verify audit results.`,
+          );
         }
         treeCounts[children.Severity]++;
         if (
@@ -227,10 +292,29 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
       } else {
         printAuditData(line);
 
-        if ("advisories" in line) {
+        // A present-but-invalid `advisories` field must reject BEFORE a valid
+        // `metadata`/diagnostic can suppress the fail-closed check; otherwise
+        // (e.g. `{ advisories: [advisory], metadata: {...} }`, or array/null)
+        // advisories would be silently skipped. `advisories` must be a
+        // non-null, non-array `AdvisoryMap`. (`error` was handled above.)
+        if ("advisories" in line && !isBerryAdvisories(line)) {
+          throw unexpectedBerryOutput(": invalid `advisories`");
+        }
+        if (isBerryAdvisories(line)) {
           for (const advisory of Object.values<Yarn2And3AuditReport.Advisory>(line.advisories)) {
             model.process(advisory);
           }
+        } else if (isBerryMetadata(line)) {
+          // Yarn always reports `metadata` alongside `advisories`; metadata
+          // alone is a partial/unrecognized stream, not an audit result.
+          // (A raw bulk entry for a package literally named `metadata` is
+          // array-valued and does not match `isBerryMetadata`.) Package names
+          // are keys.
+          throw unexpectedBerryOutput(": `metadata` without `advisories`");
+        } else if (!isBerryMessage(line) && !("error" in line)) {
+          // `error` was already handled above; anything else is a shape we
+          // cannot verify.
+          throw unexpectedBerryOutput();
         }
       }
     } catch (error) {
@@ -284,6 +368,24 @@ export function reportBerry(
 ): Summary {
   const session = createYarnAuditSession(config, "2.4.0");
   session.outListener(output);
+  return session.finish(reporter);
+}
+
+/**
+ * Replay a recorded Yarn 4+ NDJSON advisory-tree stream (one JSON object per
+ * line) through the same session used for live audits. `version` selects the
+ * tree-report code path; it defaults to the minimum supported Yarn 4 version.
+ */
+export function reportBerryTree(
+  lines: readonly unknown[],
+  config: AuditCiFullConfig,
+  reporter: YarnReporter = reportAudit,
+  version = MINIMUM_YARN_BERRY_TREE_REPORT_VERSION,
+): Summary {
+  const session = createYarnAuditSession(config, version);
+  for (const line of lines) {
+    session.outListener(line as Parameters<typeof session.outListener>[0]);
+  }
   return session.finish(reporter);
 }
 
