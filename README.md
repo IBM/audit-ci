@@ -23,6 +23,7 @@ threshold while ignoring allowlisted advisories.
 - Yarn 4.0.1+ emits an NDJSON advisory stream (Yarn 4.0.0 is not supported). `audit-ci` synthesizes severity counts for `important` and `summary` output and ignores explicitly identified deprecation-only entries. Path allowlists use the immediate dependents reported by Yarn, not full dependency chains. The root workspace is omitted from paths; named workspaces keep their package names (for example, `GHSA-…|my-workspace>qs`). If an audit cannot run or its output cannot be understood, `audit-ci` fails instead of reporting success.
 - Bun is supported by exporting the `bun.lockb` into a Yarn v1 `yarn.lock` file.
   Accordingly, auditing a `bun.lockb` file with `audit-ci` requires Yarn v1.
+- `report-type: important` and `report-type: full` print the package manager's own report. Allowlisted advisories, and lower-severity advisories that the package manager rolls up into a higher-severity parent, can still appear in that output; the allowlist and severity thresholds only control pass/fail. Use `report-type: summary` for counts only.
 
 ## Migrating to v8
 

@@ -8,7 +8,7 @@ import {
 } from "./common.js";
 import type { AuditCiFullConfig } from "./config.js";
 import type { VulnerabilityLevels } from "./map-vulnerability.js";
-import type { DeepReadonly, DeepWriteable } from "./types.js";
+import type { DeepWriteable } from "./types.js";
 
 const SUPPORTED_SEVERITY_LEVELS = new Set(["critical", "high", "moderate", "low"]);
 
@@ -20,9 +20,6 @@ export const SUPPORTED_ADVISORY_SEVERITIES = new Set([...SUPPORTED_SEVERITY_LEVE
 function isEnabledFailingSeverity(failingSeverities: Record<string, boolean>, severity: string) {
   return Object.hasOwn(failingSeverities, severity) && failingSeverities[severity];
 }
-
-const prependPath = <N extends string, C extends string>(newItem: N, currentPath: C): `${N}>${C}` =>
-  `${newItem}>${currentPath}`;
 
 const isVia = <T>(via: T | string): via is T => {
   return typeof via !== "string";
@@ -180,108 +177,104 @@ class Model {
 
     /** NPM 7+ */
     if ("vulnerabilities" in parsedOutput && parsedOutput.vulnerabilities) {
+      const vulnerabilities = parsedOutput.vulnerabilities;
       const advisoryMap = new Map<
         number,
         ProcessedAdvisory & {
           findingsSet: Set<string>;
         }
       >();
-      // First, let's deal with building a structure that's as close to NPM 6 as we can
-      // without dealing with the findings.
-      for (const vulnerability of Object.values<
-        PartialNPMAuditReportV2Audit["vulnerabilities"][GitHubAdvisoryId]
-      >(parsedOutput.vulnerabilities)) {
-        const { via: vias, isDirect } = vulnerability;
-        for (const via of vias) {
+
+      // Reverse dependency graph: a module -> the modules that depend on it.
+      // `effects` is the primary source, but npm does not always return it
+      // completely or in a stable order. `via` string entries describe the same
+      // dependency edge, so union both sources.
+      const dependentsByModule = new Map<string, Set<string>>();
+      const addDependent = (dependency: string, dependent: string) => {
+        // Ignore edges we cannot traverse; audit output is untrusted input.
+        if (
+          !Object.hasOwn(vulnerabilities, dependency) ||
+          !Object.hasOwn(vulnerabilities, dependent)
+        ) {
+          return;
+        }
+        let dependents = dependentsByModule.get(dependency);
+        if (!dependents) {
+          dependents = new Set();
+          dependentsByModule.set(dependency, dependents);
+        }
+        dependents.add(dependent);
+      };
+
+      for (const [moduleName, vulnerability] of Object.entries(vulnerabilities)) {
+        for (const effect of vulnerability.effects) {
+          addDependent(moduleName, effect);
+        }
+        for (const via of vulnerability.via) {
+          if (isVia(via)) {
+            const { source, url, name, severity } = via;
+            if (!advisoryMap.has(source)) {
+              advisoryMap.set(source, {
+                id: source,
+                github_advisory_id: gitHubAdvisoryUrlToAdvisoryKey(url),
+                module_name: name,
+                severity,
+                url,
+                findingsSet: new Set(),
+                findings: [],
+              });
+            }
+          } else {
+            addDependent(via, moduleName);
+          }
+        }
+      }
+
+      // Collect every dependency path from a top-level package down to `module`.
+      // Traversal is bounded by the current branch (not a global visited set) so
+      // diamonds such as request -> {request-promise-core, request-promise-native}
+      // produce both paths instead of truncating one based on traversal order.
+      const pathsTo = (module: string): string[] => {
+        const paths = new Set<string>();
+        const walk = (current: string, chain: string[], visited: ReadonlySet<string>) => {
+          const vulnerability = vulnerabilities[current];
+          const next = [...(dependentsByModule.get(current) ?? [])]
+            .filter((dependent) => !visited.has(dependent))
+            .toSorted((a, b) => a.localeCompare(b));
+          for (const dependent of next) {
+            walk(dependent, [...chain, dependent], new Set([...visited, dependent]));
+          }
+          // A direct dependency is a root even when other packages also depend
+          // on it; a module with no unvisited dependents is the top of the tree.
+          if (vulnerability?.isDirect || next.length === 0) {
+            paths.add(chain.toReversed().join(">"));
+          }
+        };
+        walk(module, [module], new Set([module]));
+        return [...paths].sort((a, b) => a.localeCompare(b));
+      };
+
+      for (const [moduleName, vulnerability] of Object.entries(vulnerabilities)) {
+        if (!vulnerability.via.some(isVia)) {
+          continue;
+        }
+        const paths = pathsTo(moduleName);
+        for (const via of vulnerability.via) {
           if (!isVia(via)) {
             continue;
           }
-          const { source, url, name, severity } = via;
-          if (!advisoryMap.has(source)) {
-            advisoryMap.set(source, {
-              id: source,
-              github_advisory_id: gitHubAdvisoryUrlToAdvisoryKey(url),
-              module_name: name,
-              severity: severity,
-              url: url,
-              // This will eventually be an array.
-              // However, to improve the performance of deduplication,
-              // start with a set.
-              findingsSet: new Set(isDirect ? [name] : []),
-              findings: [],
-            });
+          const advisory = advisoryMap.get(via.source);
+          if (!advisory) {
+            continue;
           }
-        }
-      }
-
-      // Now, all we have to deal with is develop the 'findings' property by traversing
-      // the audit tree.
-
-      const visitedModules = new Map<string, string[]>();
-
-      for (const vuln of Object.entries<
-        DeepReadonly<PartialNPMAuditReportV2Audit["vulnerabilities"][GitHubAdvisoryId]>
-      >(parsedOutput.vulnerabilities)) {
-        // Did this approach rather than destructuring within the forEach to type vulnerability
-        const moduleName = vuln[0];
-        const vulnerability = vuln[1];
-        const { via: vias } = vulnerability;
-
-        if (!vias.some(isVia)) {
-          continue;
-        }
-
-        const visited = new Set<string>();
-
-        const recursiveMagic = (
-          cVuln: DeepReadonly<PartialNPMAuditReportV2Audit["vulnerabilities"][GitHubAdvisoryId]>,
-          dependencyPath: string,
-        ): string[] => {
-          const visitedModule = visitedModules.get(cVuln.name);
-          if (visitedModule) {
-            return visitedModule.map((name) => {
-              const resultWithExtraCarat = prependPath(name, dependencyPath);
-              return resultWithExtraCarat.slice(0, Math.max(0, resultWithExtraCarat.length - 1));
-            });
-          }
-
-          if (visited.has(cVuln.name)) {
-            // maybe undefined and filter?
-            return [dependencyPath];
-          }
-          visited.add(cVuln.name);
-          const newPath = prependPath(cVuln.name, dependencyPath);
-          if (cVuln.effects.length === 0) {
-            return [newPath.slice(0, Math.max(0, newPath.length - 1))];
-          }
-          const result = cVuln.effects.flatMap((effect) =>
-            recursiveMagic(parsedOutput.vulnerabilities[effect], newPath),
-          );
-          if (cVuln.isDirect) {
-            // A direct dependency also reaches the advisory on its own, without
-            // going through the dependents that list it as an effect.
-            result.push(newPath.slice(0, Math.max(0, newPath.length - 1)));
-          }
-          return result;
-        };
-
-        const result = recursiveMagic(vulnerability, "");
-        const advisories = vias
-          .filter(isVia)
-          .map((via) => via.source)
-          // Filter boolean makes the next line non-nullable.
-          .map((id) => advisoryMap.get(id)!)
-          .filter(Boolean);
-        for (const advisory of advisories) {
-          for (const path of result) {
+          for (const path of paths) {
             advisory.findingsSet.add(path);
           }
         }
-        // Optimization to prevent extra traversals.
-        visitedModules.set(moduleName, result);
       }
+
       for (const [, advisory] of advisoryMap) {
-        advisory.findings = [{ paths: [...advisory.findingsSet] }];
+        advisory.findings = [{ paths: [...advisory.findingsSet].sort() }];
         // @ts-expect-error don't care about findingSet anymore
         delete advisory.findingsSet;
         this.process(advisory);
