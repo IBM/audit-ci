@@ -574,7 +574,7 @@ describe("Model", () => {
       summaryWithDefault({
         failedLevelsFound: ["moderate"],
         advisoriesFound: ["GHSA-a-a-c"],
-        advisoryPathsFound: ["GHSA-a-a-c|GHSA-a-a-c>"],
+        advisoryPathsFound: ["GHSA-a-a-c|GHSA-a-a-b>GHSA-a-a-a>GHSA-a-a-c"],
       }),
     );
   });
@@ -643,7 +643,163 @@ describe("Model", () => {
       summaryWithDefault({
         failedLevelsFound: ["moderate"],
         advisoriesFound: ["GHSA-a-a-c"],
-        advisoryPathsFound: ["GHSA-a-a-c|GHSA-a-a-c>"],
+        advisoryPathsFound: ["GHSA-a-a-c|GHSA-a-a-b>package1>GHSA-a-a-c"],
+      }),
+    );
+  });
+
+  it.each([
+    ["left", "right"],
+    ["right", "left"],
+  ])("is stable across effect order for diamond graphs (%s, %s)", (first, second) => {
+    const model = new Model({
+      levels: { low: false, moderate: false, high: false, critical: true },
+      allowlist: new Allowlist(),
+    });
+    const report = {
+      vulnerabilities: {
+        vulnerable: {
+          name: "vulnerable",
+          isDirect: false,
+          via: [
+            {
+              source: 1,
+              name: "vulnerable",
+              dependency: "vulnerable",
+              title: "diamond",
+              url: "https://github.com/advisories/GHSA-diamond-diamond-diamond",
+              severity: "critical",
+              range: "*",
+            },
+          ],
+          effects: ["middle"],
+        },
+        middle: {
+          name: "middle",
+          isDirect: false,
+          via: ["vulnerable"],
+          effects: [first, second],
+        },
+        left: {
+          name: "left",
+          isDirect: false,
+          via: ["middle"],
+          effects: ["right"],
+        },
+        right: {
+          name: "right",
+          isDirect: true,
+          via: ["left", "middle"],
+          effects: [],
+        },
+      },
+    } satisfies Parameters<Model["load"]>[0];
+
+    expect(model.load(report)).to.eql(
+      summaryWithDefault({
+        failedLevelsFound: ["critical"],
+        advisoriesFound: ["GHSA-diamond-diamond-diamond"],
+        advisoryPathsFound: [
+          "GHSA-diamond-diamond-diamond|right>left>middle>vulnerable",
+          "GHSA-diamond-diamond-diamond|right>middle>vulnerable",
+        ],
+      }),
+    );
+  });
+
+  it("derives graph edges from `via` strings when `effects` is incomplete", () => {
+    const model = new Model({
+      levels: { low: false, moderate: false, high: false, critical: true },
+      allowlist: new Allowlist(),
+    });
+    const report = {
+      vulnerabilities: {
+        vulnerable: {
+          name: "vulnerable",
+          isDirect: false,
+          via: [
+            {
+              source: 1,
+              name: "vulnerable",
+              dependency: "vulnerable",
+              title: "via",
+              url: "https://github.com/advisories/GHSA-via-via-via",
+              severity: "critical",
+              range: "*",
+            },
+          ],
+          effects: [],
+        },
+        middle: {
+          name: "middle",
+          isDirect: false,
+          via: ["vulnerable"],
+          effects: ["root"],
+        },
+        root: {
+          name: "root",
+          isDirect: true,
+          via: ["middle"],
+          effects: [],
+        },
+      },
+    } satisfies Parameters<Model["load"]>[0];
+
+    expect(model.load(report)).to.eql(
+      summaryWithDefault({
+        failedLevelsFound: ["critical"],
+        advisoriesFound: ["GHSA-via-via-via"],
+        advisoryPathsFound: ["GHSA-via-via-via|root>middle>vulnerable"],
+      }),
+    );
+  });
+
+  it("reports direct paths for intermediate direct dependencies", () => {
+    const model = new Model({
+      levels: { low: false, moderate: false, high: true, critical: false },
+      allowlist: new Allowlist(),
+    });
+    const report = {
+      vulnerabilities: {
+        "nth-check": {
+          name: "nth-check",
+          isDirect: false,
+          via: [
+            {
+              source: 1,
+              name: "nth-check",
+              dependency: "nth-check",
+              title: "nth-check",
+              url: "https://github.com/advisories/GHSA-rp65-9cf3-cjxr",
+              severity: "high",
+              range: "*",
+            },
+          ],
+          effects: ["css-select"],
+        },
+        "css-select": {
+          name: "css-select",
+          isDirect: true,
+          via: ["nth-check"],
+          effects: ["renderkid"],
+        },
+        renderkid: {
+          name: "renderkid",
+          isDirect: true,
+          via: ["css-select"],
+          effects: [],
+        },
+      },
+    } satisfies Parameters<Model["load"]>[0];
+
+    expect(model.load(report)).to.eql(
+      summaryWithDefault({
+        failedLevelsFound: ["high"],
+        advisoriesFound: ["GHSA-rp65-9cf3-cjxr"],
+        advisoryPathsFound: [
+          "GHSA-rp65-9cf3-cjxr|css-select>nth-check",
+          "GHSA-rp65-9cf3-cjxr|renderkid>css-select>nth-check",
+        ],
       }),
     );
   });
