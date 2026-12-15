@@ -63,8 +63,7 @@
     "jju": "1.4.0",
     "jsonstream-next": "^3.0.0",
     "readline-transform": "2.0.1",
-    "semver": "^7.8.6",
-    "tslib": "^2.0.0"
+    "semver": "^7.8.6"
   },
   "devDependencies": {
     "@tsconfig/node22": "^22.0.8",
