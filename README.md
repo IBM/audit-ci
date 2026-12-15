@@ -1,107 +1,186 @@
 # audit-ci
 
-[![npm version](https://badge.fury.io/js/audit-ci.svg)](https://badge.fury.io/js/audit-ci)
-[![GitHub CI](https://github.com/IBM/audit-ci/actions/workflows/build.yml/badge.svg)](https://github.com/IBM/audit-ci/actions/workflows/build.yml)
+[![npm version](https://img.shields.io/npm/v/audit-ci.svg)](https://www.npmjs.com/package/audit-ci)
+[![Build and test](https://github.com/IBM/audit-ci/actions/workflows/build.yml/badge.svg)](https://github.com/IBM/audit-ci/actions/workflows/build.yml)
 [![CodeQL](https://github.com/IBM/audit-ci/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/IBM/audit-ci/actions/workflows/codeql-analysis.yml)
 
-This module is intended to be consumed by your favourite continuous integration tool to
-halt execution if `npm audit`, `yarn audit`, or `pnpm audit` finds vulnerabilities at or above the specified
-threshold while ignoring allowlisted advisories.
+Run `npm audit`, `yarn audit`, or `pnpm audit` in CI and halt the build when an advisory at or above
+your chosen severity is found. Advisories you have reviewed and accepted can be allowlisted by
+module, advisory ID, or dependency path.
 
-> Note: Use our [codemod](#codemod) to update to [`audit-ci` v6.0.0](https://github.com/IBM/audit-ci/releases/tag/v6.0.0)
+## Quick start
+
+Run `audit-ci` immediately after checkout, before installing dependencies, so a compromised
+package's install scripts never execute in CI:
+
+```sh
+npx audit-ci@^8 --config ./audit-ci.jsonc
+```
+
+```jsonc
+// audit-ci.jsonc
+{
+  // $schema enables completion and validation in your editor.
+  "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
+  "moderate": true,
+  "allowlist": [
+    // Axios denial of service https://github.com/advisories/GHSA-42xw-2xvc-qx8m
+    "GHSA-42xw-2xvc-qx8m",
+  ],
+}
+```
+
+A config file is recommended over long CLI invocations: it documents your allowlist, supports
+code completion through `$schema`, and centralizes configuration. See
+[Configuration](#configuration) and [Examples](#examples).
 
 ## Requirements
 
 - Node >=22.12.0
 - _(Optional)_ Yarn ^1.12.3 || Yarn >=2.4.0 (Yarn 4 requires >=4.0.1)
 - _(Optional)_ PNPM >=4.3.0
-- _(Optional)_ Bun
+- _(Optional)_ Bun, via a Yarn-compatible `yarn.lock` (see [Bun](#bun))
 
-## Limitations
+`audit-ci` selects the package manager automatically: it first reads `packageManager` from the
+audited `package.json`, then falls back to `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`,
+and `pnpm-lock.yaml`, in that order. An explicit `--package-manager` takes precedence.
 
-- Yarn Classic workspaces does not audit `devDependencies`. See [this issue](https://github.com/yarnpkg/yarn/issues/7047) for more information.
-- Yarn 4.0.1+ emits an NDJSON advisory stream (Yarn 4.0.0 is not supported). `audit-ci` synthesizes severity counts for `important` and `summary` output and ignores explicitly identified deprecation-only entries. Path allowlists use the immediate dependents reported by Yarn, not full dependency chains. The root workspace is omitted from paths; named workspaces keep their package names (for example, `GHSA-…|my-workspace>qs`). If an audit cannot run or its output cannot be understood, `audit-ci` fails instead of reporting success.
-- Bun is supported by exporting the `bun.lockb` into a Yarn v1 `yarn.lock` file.
-  Accordingly, auditing a `bun.lockb` file with `audit-ci` requires Yarn v1.
-- `report-type: important` and `report-type: full` print the package manager's own report. Allowlisted advisories, and lower-severity advisories that the package manager rolls up into a higher-severity parent, can still appear in that output; the allowlist and severity thresholds only control pass/fail. Use `report-type: summary` for counts only.
+## Installation
 
-## Migrating to v8
-
-Version 8 requires Node 22.12.0 or newer and publishes ESM only. CLI commands and JSON/JSONC/JSON5 configuration files retain their existing formats. Programmatic consumers must replace synchronous `require("audit-ci")` with ESM imports or a dynamic import from CommonJS.
-
-Projects that require the v7 CommonJS build can stay on `audit-ci@^7`.
-
-## Set up
-
-_(Recommended)_ Install `audit-ci` during your CI environment using `npx`, `yarn dlx`, or `pnpm dlx` immediately after checking out the project's repository.
+Run `audit-ci` in CI without installing it into your project:
 
 ```sh
-# Use the option for your project's package manager, pinning to a major version to avoid breaking changes
+# Pin to a major version to avoid breaking changes
 npx audit-ci@^8 --config ./audit-ci.jsonc
 yarn dlx audit-ci@^8 --config ./audit-ci.jsonc
 pnpm dlx audit-ci@^8 --config ./audit-ci.jsonc
 ```
 
-Alternatively, `audit-ci` can be installed as a devDependency.
-The downside of this approach is that the CI may run a `postinstall` script of a compromised package before running `audit-ci`.
+Installing it as a devDependency also works, but CI may run a compromised dependency's
+`postinstall` script before `audit-ci` gets a chance to audit:
 
 ```sh
-# Use the option for your project's package manager
 npm install -D audit-ci
 yarn add -D audit-ci
 pnpm install -D audit-ci
-bun install -D audit-ci
 ```
 
-The next section gives examples using `audit-ci` in various CI environments.
-It assumes moderate, high, and critical severity vulnerabilities prevent build continuation.
-Also, it suppresses an advisory of `axios` and a transitive advisory of `react-scripts`.
+## CI examples
 
-```jsonc
-// audit-ci.jsonc
-{
-  // $schema provides code completion hints to IDEs.
-  "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
-  "moderate": true,
-  "allowlist": [
-    // Axios denial of service https://github.com/advisories/GHSA-42xw-2xvc-qx8m
-    "GHSA-42xw-2xvc-qx8m",
-    // The following are for the latest create-react-app
-    // https://github.com/advisories/GHSA-rp65-9cf3-cjxr
-    // Alternatively, allowlist "GHSA-rp65-9cf3-cjxr" to suppress this nth-check advisory across all paths
-    // or "*|react-scripts>*" to suppress advisories for all transitive dependencies of "react-scripts".
-    "GHSA-rp65-9cf3-cjxr|react-scripts>@svgr/webpack>@svgr/plugin-svgo>svgo>css-select>nth-check",
-  ],
-}
+Any CI that can run a shell command works. Run `audit-ci` as early as possible, before
+`npm install` / `yarn install` / `pnpm install`. The examples below assume moderate, high, and
+critical vulnerabilities should fail the build.
+
+### GitHub Actions
+
+```yml
+steps:
+  - uses: actions/checkout@v7
+  - name: Audit for vulnerabilities
+    run: npx audit-ci@^8 --config ./audit-ci.jsonc
 ```
+
+### CircleCI
+
+```yml
+steps:
+  - checkout
+  - run:
+      name: run-audit-ci
+      command: npx audit-ci@^8 --config ./audit-ci.jsonc
+  - run:
+      name: install-dependencies
+      command: npm install --no-audit
+```
+
+Auditing only pull requests avoids failing `main` when a vulnerability has no fix yet. See
+[this issue](https://github.com/IBM/audit-ci/issues/69).
 
 ### Bun
 
-Bun supports exporting the `bun.lockb` into a Yarn v1 `yarn.lock` file.
+Bun can emit a Yarn-compatible `yarn.lock`, which lets you audit a Bun project with `audit-ci`'s
+Yarn support (Yarn v1 is required for this path):
 
 ```sh
-bun install -y
+bun install --yarn
+npx audit-ci@^8 --package-manager yarn --config ./audit-ci.jsonc
 ```
 
-Afterwards, you can run `audit-ci` with the `yarn` package manager.
+## Configuration
 
-### Allowlisting
+### Config file
 
-Allowlists are a mechanism to suppress an advisory warning from the audit. A team may want to suppress an advisory when:
+Configuration file keys match the CLI options. `audit-ci` reads JSON, JSONC, and JSON5.
 
-- A fix has already been started
-- There is no bandwidth to fix the advisory
-- The risk is tolerable for the project
-- The advisory is inaccurate or incorrect
-- The vulnerable code is not actually used
+```jsonc
+{
+  // $schema provides completion and validation in IDEs.
+  "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
 
-An allowlist may contain multiple allowlist records. There are three categories of allowlist record formats:
+  // Pick the lowest severity to fail on; it includes all higher severities.
+  // Set only one of low/moderate/high/critical.
+  "moderate": true,
 
-- `module` allowlist record (example: `axios`, suppresses all advisories _directly_ caused by `axios`, **not transitive advisories**)
-- `advisory` allowlist record (example: `GHSA-42xw-2xvc-qx8m`, suppresses all instances of advisory based on the GitHub advisory identifier)
-- `path` allowlist record (example: `GHSA-rp65-9cf3-cjxr|react-scripts>@svgr/webpack>@svgr/plugin-svgo>svgo>css-select>nth-check`, the specific and full advisory path **with wildcard support**)
+  // Modules, advisories, and dependency paths to allowlist.
+  "allowlist": ["GHSA-42xw-2xvc-qx8m", "axios", "*|vite>*"],
 
-When `audit-ci` identifies new advisories at or above the configured level, the CI pipeline will fail.
+  "package-manager": "auto", // "auto" | "npm" | "yarn" | "pnpm"
+  "report-type": "important", // "important" | "summary" | "full"
+  "output-format": "text", // "text" | "json"
+  "pass-enoaudit": false,
+  "show-found": true,
+  "show-not-found": true,
+  // "registry": "https://registry.example.com", // Optional custom registry
+  "retry-count": 5,
+  "skip-dev": false,
+  "extra-args": [],
+}
+```
+
+> Avoid setting `directory` in a config file: it is resolved relative to where the command runs,
+> not where the config file lives. Pass `--directory` on the CLI instead.
+
+### CLI options
+
+> Prefer a config file over CLI arguments. See [Config file](#config-file).
+
+| Args | Alias               | Description                                                                   |
+| ---- | ------------------- | ----------------------------------------------------------------------------- |
+| -l   | `--low`             | Fail on low or higher vulnerabilities (default `false`)                       |
+| -m   | `--moderate`        | Fail on moderate or higher vulnerabilities (default `false`)                  |
+| -h   | `--high`            | Fail on high or higher vulnerabilities (default `false`)                      |
+| -c   | `--critical`        | Fail on critical vulnerabilities (default `false`)                            |
+| -p   | `--package-manager` | Package manager to audit: `auto`, `npm`, `yarn`, `pnpm` (default `auto`)      |
+| -a   | `--allowlist`       | Modules, advisories, and paths to allowlist (default `none`)                  |
+| -d   | `--directory`       | Directory containing the `package.json` to audit (default `./`)               |
+| -o   | `--output-format`   | Output format: `text`, `json` (default `text`)                                |
+|      | `--report-type`     | Report detail: `important`, `summary`, `full` (default `important`)           |
+|      | `--show-found`      | Show allowlisted advisories that are found (default `true`)                   |
+|      | `--show-not-found`  | Show allowlisted advisories that are not found (default `true`)               |
+|      | `--registry`        | Registry to resolve packages by name and version (default: unspecified)       |
+|      | `--retry-count`     | Attempts before failing when the registry is unavailable (default `5`)        |
+|      | `--pass-enoaudit`   | Pass if no audit runs because the registry returns ENOAUDIT (default `false`) |
+|      | `--skip-dev`        | Skip auditing devDependencies (default `false`)                               |
+|      | `--extra-args`      | Extra arguments to pass to the underlying audit command (default `[]`)        |
+|      | `--config`          | Path to the `audit-ci` configuration file                                     |
+
+Run `npx audit-ci --help` for the full list.
+
+## Allowlisting
+
+Allowlisting suppresses an advisory from the audit. Teams allowlist advisories when a fix is in
+progress, there is no bandwidth to fix it, the risk is tolerable, the advisory is inaccurate, or
+the vulnerable code is not actually used.
+
+An allowlist contains one or more records, each in one of three formats:
+
+- **module** (`axios`): suppresses all advisories caused _directly_ by `axios`, **not transitive
+  advisories**.
+- **advisory** (`GHSA-42xw-2xvc-qx8m`): suppresses all instances of a GitHub advisory ID.
+- **path** (`GHSA-67mh-4wv8-2f99|@vitejs/plugin-react>vite>esbuild`):
+  suppresses a specific, full dependency path, **with wildcard support**.
+
+When `audit-ci` finds advisories at or above the configured level, the build fails:
 
 ```txt
 Found vulnerable advisory paths:
@@ -120,9 +199,10 @@ https://github.com/advisories/GHSA-cph5-m8f7-6c5x
 Exiting...
 ```
 
-Advisories can be suppressed using several approaches. Each approach is useful in unique scenarios.
+The approaches below are listed from most to least granular.
 
-First, the most granular and secure approach, using paths. If in the future the same advisory arises with a different path, the pipeline will fail.
+**Paths** — the most precise and secure option. If the same advisory appears later on a different
+path, the build fails.
 
 ```jsonc
 "allowlist": [
@@ -134,7 +214,8 @@ First, the most granular and secure approach, using paths. If in the future the 
 ]
 ```
 
-The next best approach is suppressing the advisories using advisory IDs. This approach may be useful if your team knows that the application is not (and will not be) affected by the advisory regardless of the path. Often, the same advisory can be present in many paths. Allowlisting by advisory ID is terser than the alternative of listing all paths.
+**Advisory IDs** — useful when the advisory does not affect your application regardless of path,
+and terser when the same advisory appears on many paths.
 
 ```jsonc
 "allowlist": [
@@ -146,35 +227,29 @@ The next best approach is suppressing the advisories using advisory IDs. This ap
 ]
 ```
 
-The next approach is to allowlist the modules themselves. All current and future advisories are automatically suppressed when using module allowlist records. Compared to other suppression approaches, there's an increased risk of a new advisory impacting your application due to the broad suppression. Suppressing via a module allowlist record is often less useful than using path allowlist records + wildcards, as noted in the final approach.
+**Modules** — suppress all current and future advisories for a module. This is the broadest and
+riskiest option; prefer a path record with a wildcard.
 
 ```jsonc
-"allowlist": [
-  "axios",
-  "follow-redirects"
-]
+"allowlist": ["axios", "follow-redirects"]
 ```
 
-Finally, wildcards can be used within path allowlist records. Wildcards are useful for trusted development-only dependencies such as `react-scripts`. Unlike the module allowlist record of `react-scripts`, the path allowlist of `*|react-scripts>*` suppresses transitive dependency advisories (dependencies of dependencies).
+**Wildcards** — path records may include any number of `*` wildcards. Use them for trusted
+development-only dependencies such as `vite`. Unlike the module record `vite`, `*|vite>*` also
+suppresses transitive dependency advisories.
 
-Wildcard matching works by:
+Wildcard matching splits the record at every `*` and builds a regex matching anything at each
+position. For example, `*|vite>*>*>example>*` is valid.
 
-1. splitting the allowlist record at every wildcard
-1. constructing a regex matching anything at each wildcard location
+### Record formats
 
-An allowlist record may include any number of wildcards such as `*|react-scripts>*>*>example>*`.
-
-#### Allowlist Formats
-
-The simplest way to add an advisory to the allowlist is using a string:
+The simplest form is a string:
 
 ```jsonc
-"allowlist": [
-  "axios"
-]
+"allowlist": ["axios"]
 ```
 
-You can also use an object notation ([NSPRecord](#nsprecord-fields)) in which you can add notes and control the expiration of this exception:
+An object form lets you add notes and an expiry:
 
 ```jsonc
 "allowlist": [
@@ -188,7 +263,7 @@ You can also use an object notation ([NSPRecord](#nsprecord-fields)) in which yo
 ]
 ```
 
-`allowlist` supports both formats at the same time, so feel free to mix and match:
+Both forms can be mixed:
 
 ```jsonc
 "allowlist": [
@@ -203,11 +278,14 @@ You can also use an object notation ([NSPRecord](#nsprecord-fields)) in which yo
 ]
 ```
 
-An object may contain multiple module names, advisory IDs, or paths. Each key is processed independently using its own `active`, `expiry`, and `notes` fields.
+An object may contain multiple module names, advisory IDs, or paths; each key is processed
+independently with its own `active`, `expiry`, and `notes`.
 
-Object entries are active by default. Set `active` to `false` to disable an exception; an expired or invalid expiry also disables it. In versions before 8, omitting `active` disabled object entries, so set `active: false` explicitly when upgrading if they should remain disabled.
+Object records are active by default. Set `active` to `false` to disable one; an expired or invalid
+`expiry` also disables it. In versions before 8, omitting `active` disabled object records — set
+`active: false` explicitly when upgrading if they should stay disabled.
 
-#### NSPRecord Fields
+#### NSPRecord fields
 
 | Attribute | Type             | Description                                               | Example                                                                                                                                                                                                                                                                                                                      |
 | --------- | ---------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -215,155 +293,41 @@ Object entries are active by default. Set `active` to `false` to disable an exce
 | `expiry`  | string \| number | Human-readable date, or milliseconds since the UNIX Epoch | - `'2020-01-31'` <br> - `'2020/01/31'` <br> - `'01/31/2021, 11:03:58'` <br> - `'1 March 2016 15:00'` <br> - `'1 March 2016 3:00 pm'` <br> - `'2012-01-26T13:51:50.417-07:00'` <br> - `'Sun, 11 Jul 2021 03:03:13 GMT'` <br> - `'Thu Jan 26 2017 11:00:00 GMT+1100 (Australian Eastern Daylight Time)'` <br> - `327611110417` |
 | `notes`   | string           | Notes related to the vulnerability.                       |
 
-### GitHub Actions
-
-```yml
-steps:
-  - uses: actions/checkout@v2
-  - name: Audit for vulnerabilities
-    run: npx audit-ci@^8 --config ./audit-ci.jsonc
-```
-
-_(Recommended)_ Run `audit-ci` immediately after checking out the git repository to reduce the risk of executing a `postinstall` script from a compromised NPM package.
-
-### CircleCI
-
-```yml
-# ... excludes set up for job
-steps:
-  - checkout
-  - run:
-      name: update-npm
-      command: "sudo npm install -g npm"
-  - restore_cache:
-      key: dependency-cache-{{ checksum "package.json" }}
-  # This should run immediately after cloning
-  # the risk of executing a script from a compromised NPM package.
-  # If you use a pull-request-only workflow,
-  # it's better to not run audit-ci on `main` and only run it on pull requests.
-  # For more info: https://github.com/IBM/audit-ci/issues/69
-  # For a PR-only workflow, use the below command instead of the above command:
-  #
-  # command: if [[ ! -z $CIRCLE_PULL_REQUEST ]] ; then npx audit-ci --config ./audit-ci.jsonc ; fi
-  - run:
-      name: run-audit-ci
-      command: npx audit-ci@^8 --config ./audit-ci.jsonc
-  - run:
-      name: install-npm
-      command: "npm install --no-audit"
-```
-
-### Travis-CI
-
-Auditing only on PR builds is [recommended](#qa)
-
-```yml
-scripts:
-  # This script should be the first that runs to reduce the risk of
-  # executing a script from a compromised NPM package.
-  - if [ "${TRAVIS_PULL_REQUEST}" != "false" ]; then npx audit-ci@^8 --config ./audit-ci.jsonc; fi
-```
-
-For `Travis-CI` not using PR builds:
-
-```yml
-scripts:
-  - npx audit-ci@^8 --config ./audit-ci.jsonc
-```
-
-## Options
-
-> _(Recommended)_ Prefer to use a JSONC or JSON5 config file for `audit-ci` over managing your config with CLI arguments.
-> Using a config file supports workflows such as documenting your allowlist, centralized and easier config management,
-> and code completion when using the `$schema` field.
-
-Automatic package-manager selection first checks `package.json#packageManager` in the audit directory. If that field is missing or unsupported, it checks `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, and `pnpm-lock.yaml`, in that order. An explicit `--package-manager` takes precedence.
-
-| Args | Alias             | Description                                                                                           |
-| ---- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| -l   | --low             | Prevents integration with low or higher vulnerabilities (default `false`)                             |
-| -m   | --moderate        | Prevents integration with moderate or higher vulnerabilities (default `false`)                        |
-| -h   | --high            | Prevents integration with high or critical vulnerabilities (default `false`)                          |
-| -c   | --critical        | Prevents integration only with critical vulnerabilities (default `false`)                             |
-| -p   | --package-manager | Choose a package manager [_choices_: `auto`, `npm`, `yarn`, `pnpm`] (default `auto`)                  |
-| -a   | --allowlist       | Vulnerable modules, advisories, and paths to allowlist from preventing integration (default `none`)   |
-| -o   | --output-format   | The format of the output of audit-ci [_choices_: `text`, `json`] (default `text`)                     |
-| -d   | --directory       | The directory containing the package.json to audit (default `./`)                                     |
-|      | --pass-enoaudit   | Pass if no audit is performed due to the registry returning ENOAUDIT (default `false`)                |
-|      | --show-found      | Show allowlisted advisories that are found (default `true`)                                           |
-|      | --show-not-found  | Show allowlisted advisories that are not found (default `true`)                                       |
-|      | --registry        | The registry to resolve packages by name and version for auditing (default to unspecified)            |
-|      | --report-type     | Format for the audit report results [_choices_: `important`, `summary`, `full`] (default `important`) |
-|      | --retry-count     | The number of attempts audit-ci calls an unavailable registry before failing (default `5`)            |
-|      | --config          | Path to the audit-ci configuration file                                                               |
-|      | --skip-dev        | Skip auditing devDependencies (default `false`)                                                       |
-|      | --extra-args      | Extra arguments to pass to the underlying audit command (default: `[]`)                               |
-
-### Config file specification
-
-A config file can manage auditing preferences for `audit-ci`. The config file's keys match the CLI arguments.
-
-```txt
-{
-  "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
-  // Only use one of ["low": true, "moderate": true, "high": true, "critical": true]
-  "low": <boolean>, // [Optional] defaults `false`
-  "moderate": <boolean>, // [Optional] defaults `false`
-  "high": <boolean>, // [Optional] defaults `false`
-  "critical": <boolean>, // [Optional] defaults `false`
-  "allowlist": <(string | [NSPRecord](#nsprecord-fields))[]>, // [Optional] default `[]`
-  "report-type": <string>, // [Optional] defaults `important`
-  "package-manager": <string>, // [Optional] defaults `"auto"`
-  "output-format": <string>, // [Optional] defaults `"text"`
-  "pass-enoaudit": <boolean>, // [Optional] defaults `false`
-  "show-found": <boolean>, // [Optional] defaults `true`
-  "show-not-found": <boolean>, // [Optional] defaults `true`
-  "registry": <string>, // [Optional] defaults `undefined`
-  "retry-count": <number>, // [Optional] defaults 5
-  "skip-dev": <boolean>, // [Optional] defaults `false`
-  "extra-args": <string>[] // [Optional] defaults `[]`
-}
-```
-
-> Refrain from using `"directory"` within the config file because `directory`
-> is relative to where the command is run, rather than the directory where the config file exists.
-
 ## Examples
 
-### Prevents build on moderate, high, or critical vulnerabilities with allowlist; ignores low
-
-With a `JSONC` config file, execute with `npx audit-ci --config ./audit-ci.jsonc`.
+### Fail on moderate, high, or critical, with an allowlist
 
 ```jsonc
 // audit-ci.jsonc
 {
-  // $schema provides code completion hints to IDEs.
   "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
   "moderate": true,
   "allowlist": [
     // Axios denial of service https://github.com/advisories/GHSA-42xw-2xvc-qx8m
     "GHSA-42xw-2xvc-qx8m",
-    // The following are for the latest create-react-app
-    // https://github.com/advisories/GHSA-rp65-9cf3-cjxr
-    // Alternatively, allowlist "GHSA-rp65-9cf3-cjxr" to suppress this nth-check advisory across all paths
-    // or "*|react-scripts>*" to suppress advisories for all transitive dependencies of "react-scripts".
-    "GHSA-rp65-9cf3-cjxr|react-scripts>@svgr/webpack>@svgr/plugin-svgo>svgo>css-select>nth-check",
+    // esbuild's dev-server advisory does not affect Vite. Allowlist it for this
+    // build chain only. https://github.com/advisories/GHSA-67mh-4wv8-2f99
+    // Alternatively, allowlist "GHSA-67mh-4wv8-2f99" for all paths, or
+    // "*|vite>*" for all transitive dependencies of "vite".
+    "GHSA-67mh-4wv8-2f99|@vitejs/plugin-react>vite>esbuild",
   ],
 }
 ```
 
-Or, with the CLI:
-
 ```sh
-npx audit-ci -m -a "GHSA-42xw-2xvc-qx8m" "GHSA-rp65-9cf3-cjxr|react-scripts>@svgr/webpack>@svgr/plugin-svgo>svgo>css-select>nth-check"
+npx audit-ci@^8 --config ./audit-ci.jsonc
 ```
 
-### Prevents build on any vulnerability except advisory "GHSA-38f5-ghc2-fcmv" and all of lodash and base64url, don't show allowlisted
+Equivalent CLI:
 
-With a `JSON5` config file:
+```sh
+npx audit-ci@^8 -m -a "GHSA-42xw-2xvc-qx8m" "GHSA-67mh-4wv8-2f99|@vitejs/plugin-react>vite>esbuild"
+```
+
+### Fail on any vulnerability except one advisory and two modules, hide found allowlisted advisories
 
 ```json5
-// JSON5 files support trailing commas and more succinct syntax than JSONC files.
+// JSON5 supports trailing commas and terser syntax than JSONC.
 {
   $schema: "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
   low: true,
@@ -372,15 +336,11 @@ With a `JSON5` config file:
 }
 ```
 
-Or, with the CLI with `yarn dlx`:
-
 ```sh
 yarn dlx audit-ci@^8 -l -a "GHSA-38f5-ghc2-fcmv" lodash base64url --show-found false
 ```
 
-### Prevents build with critical vulnerabilities showing the full report
-
-With a `JSONC` config file:
+### Fail on critical vulnerabilities with the full report
 
 ```jsonc
 {
@@ -390,15 +350,11 @@ With a `JSONC` config file:
 }
 ```
 
-Or, with the CLI with `pnpm dlx`:
-
 ```sh
 pnpm dlx audit-ci@^8 --critical --report-type full
 ```
 
-### Continues build regardless of vulnerabilities, but show the summary report
-
-With a `JSONC` config file:
+### Never fail, but show the summary report
 
 ```jsonc
 {
@@ -407,15 +363,11 @@ With a `JSONC` config file:
 }
 ```
 
-Or, with the CLI:
-
 ```sh
 npx audit-ci@^8 --report-type summary
 ```
 
-### Pass additional args to Yarn Berry to exclude a certain package from audit
-
-With a `JSONC` config file, in a project on Yarn Berry v3.3.0 or later:
+### Pass extra arguments to Yarn Berry (Yarn >=3.3.0)
 
 ```jsonc
 {
@@ -424,72 +376,85 @@ With a `JSONC` config file, in a project on Yarn Berry v3.3.0 or later:
 }
 ```
 
-Or, with the CLI:
-
 ```sh
 npx audit-ci@^8 --extra-args '\--exclude' example
 ```
 
-### Example config file and different directory usage
+### Audit a different directory
 
-#### test/npm-config-file/audit-ci.jsonc
+`--directory` sets which `package.json` to audit; `--config` points at the configuration file.
+
+```sh
+npx audit-ci@^8 --directory ./packages/app --config ./ci/audit-ci.jsonc
+```
 
 ```jsonc
+// ./ci/audit-ci.jsonc
 {
   "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
-  "low": true,
-  "package-manager": "auto",
+  "moderate": true,
+  "package-manager": "pnpm",
   "allowlist": [
-    "GHSA-333w-rxj3-f55r",
-    "GHSA-vfvf-mqq8-rwqc",
-    "example1",
-    "example2",
-    "GHSA-6354-6mhv-mvv5|example3",
     "GHSA-42xw-2xvc-qx8m|example4",
     "GHSA-42xw-2xvc-qx8m|example5>example4",
     "*|example6>*",
   ],
-  "registry": "https://registry.npmjs.org",
 }
 ```
 
-```sh
-npx audit-ci@^8 --directory test/npm-config-file --config test/npm-config-file/audit-ci.jsonc
-```
+## Programmatic use
 
-#### test/pnpm-config-file/audit-ci.json5
+In v8 the package is ESM-only. Programmatic consumers that used `require("audit-ci")` must switch to
+an import or a dynamic `import()`. The `audit` functions throw when advisories at or above the
+configured threshold are found:
 
-```json5
-{
-  $schema: "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
+```js
+import { npmAudit } from "audit-ci";
+
+await npmAudit({
   moderate: true,
-  "package-manager": "pnpm",
-  allowlist: [
-    "GHSA-vfvf-mqq8-rwqc",
-    "example2",
-    "GHSA-6354-6mhv-mvv5|example3",
-    "GHSA-42xw-2xvc-qx8m|example5>example4",
-    "*|example6>*",
-  ],
-}
+  allowlist: ["GHSA-42xw-2xvc-qx8m"],
+  directory: "./",
+});
 ```
 
-```sh
-npx audit-ci@^8 --directory test/pnpm-config-file --config test/pnpm-config-file/audit-ci.json5
-```
+Use `yarnAudit` / `pnpmAudit` for the other package managers, or `runAuditCi()` to run the CLI from
+`process.argv` (it sets the exit code instead of throwing).
 
-## Codemod
+## Limitations
+
+- Yarn Classic workspaces do not audit `devDependencies`. See
+  [this issue](https://github.com/yarnpkg/yarn/issues/7047).
+- Yarn 4.0.1+ emits an NDJSON advisory stream (Yarn 4.0.0 is not supported). `audit-ci` synthesizes
+  severity counts for `important` and `summary` output and ignores deprecation-only entries. Path
+  allowlists use the immediate dependents reported by Yarn, not full dependency chains. The root
+  workspace is omitted from paths; named workspaces keep their names (for example,
+  `GHSA-…|my-workspace>qs`). If an audit cannot run or its output cannot be understood, `audit-ci`
+  fails instead of reporting success.
+- `report-type: important` and `report-type: full` print the package manager's own report.
+  Allowlisted advisories, and lower-severity advisories the package manager rolls up into a
+  higher-severity parent, can still appear there; the allowlist and severity thresholds only
+  control pass/fail. Use `report-type: summary` for counts only.
+- Bun is supported by exporting a Yarn-compatible `yarn.lock`; auditing it requires Yarn v1. See
+  [Bun](#bun).
+
+## Migrating
+
+### To v8
+
+Version 8 requires Node 22.12.0 or newer and publishes ESM only. CLI commands and JSON/JSONC/JSON5
+config files keep their existing formats. Programmatic consumers must replace synchronous
+`require("audit-ci")` with ESM imports or a CommonJS dynamic import. Projects that need the v7
+CommonJS build can stay on `audit-ci@^7`.
+
+### From v6 and earlier (codemod)
+
+[`audit-ci` v6.0.0](https://github.com/IBM/audit-ci/releases/tag/v6.0.0) replaced NPM advisory
+identifiers with GitHub identifiers, which are stable. A codemod migrates a config file in place:
 
 ```sh
 npx @quinnturner/audit-ci-codemod
 ```
-
-<https://github.com/quinnturner/audit-ci-codemod>
-
-[`audit-ci` v6.0.0](https://github.com/IBM/audit-ci/releases/tag/v6.0.0) changed the identifiers used for auditing from the NPM identifiers to GitHub identifiers.
-NPM identifiers are considered unstable to rely on, as they frequently change.
-Meanwhile, GitHub identifiers are stable.
-To accommodate for a potentially tedious migration, a codemod is available to update your configuration in-place.
 
 ```txt
 $ npx @quinnturner/audit-ci-codemod
@@ -501,17 +466,16 @@ Performed migration from advisories, whitelist, and path-whitelist to allowlist
 Performed migration from NPM advisories to GitHub advisories
 ```
 
-## Q&A
+<https://github.com/quinnturner/audit-ci-codemod>
 
-### Why run `audit-ci` on PR builds for `Travis-CI` and not the push builds?
+## FAQ
 
-If `audit-ci` is run on the PR build and not on the push build, you can continue to push new code and create PRs parallel to the actual vulnerability fix.
-However, they can't be merged until the fix is implemented.
-Since `audit-ci` performs the audit on the PR build,
-it will always have the most up-to-date dependencies vs. the push build, which would require a manual merge with `main` before passing the audit.
+### What do I do when NPM/Yarn breaks my build while returning ENOAUDIT?
 
-### What do I do when NPM/Yarn is breaking my build while returning ENOAUDIT?
+`--pass-enoaudit` passes when no audit runs because the registry returns ENOAUDIT. It is `false` by
+default to avoid merging in a vulnerable package. Add it to the CLI or the config file if passing
+matters more to your project.
 
-The config option `--pass-enoaudit` allows passing if no audit is performed due to the registry returning ENOAUDIT.
-It is `false` by default to reduce the risk of merging in a vulnerable package.
-However, if the convenience of passing is more important for your project then you can add `--pass-enoaudit` into the CLI or add it to the config.
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under [Apache-2.0](LICENSE).
