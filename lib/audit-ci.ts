@@ -1,12 +1,15 @@
 import audit from "./audit.js";
 import { green, red } from "./colors.js";
-import { runYargs } from "./config.js";
+import { runCli } from "./config.js";
 
 /**
  * Runs the audit-ci CLI.
  */
 export async function runAuditCi() {
-  const auditCiConfig = await runYargs();
+  const auditCiConfig = await runCli();
+  if (!auditCiConfig) {
+    return;
+  }
 
   const { "package-manager": packageManager, "output-format": outputFormat } = auditCiConfig;
 

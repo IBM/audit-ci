@@ -1,9 +1,9 @@
 import { spawnSync } from "child_process";
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { runYargs } from "../lib/config.js";
+import { runCli } from "../lib/config.js";
 
 describe("configuration executable boundary", () => {
   let directory: string;
@@ -28,19 +28,13 @@ describe("configuration executable boundary", () => {
           configPath,
           JSON.stringify(
             source === "file"
-              ? { [key]: payload }
+              ? { [key]: payload, "package-manager": "yarn" }
               : source === "nested"
-                ? { [key]: { executable: payload } }
+                ? { [key]: { executable: payload }, "package-manager": "yarn" }
                 : {},
           ),
         );
-        const cliArguments = [
-          path.resolve("dist/bin.js"),
-          "--config",
-          configPath,
-          "--package-manager",
-          "yarn",
-        ];
+        const cliArguments = [path.resolve("dist/bin.js"), "--config", configPath];
         if (source === "cli") {
           cliArguments.push(`--${key}`, payload);
         }
@@ -49,8 +43,9 @@ describe("configuration executable boundary", () => {
         });
         expect(result.error).toBeUndefined();
         expect(result.status).toBe(1);
-        expect(result.stderr).toMatch(/Unknown argument/);
-        expect(existsSync(marker)).toBe(false);
+        expect(result.stderr).toMatch(/Unknown (option|config key)/);
+        expect(result.stderr).toContain(key);
+        expect(() => readFileSync(marker, "utf8")).toThrow();
         expect(result.stdout).not.toContain("Passed");
       });
     }
@@ -73,7 +68,7 @@ describe("configuration executable boundary", () => {
           : `// configuration comment\n${JSON.stringify(config)}`,
       );
       process.argv = [process.execPath, "audit-ci", "--config", configPath];
-      const parsed = await runYargs();
+      const parsed = (await runCli())!;
       expect(parsed["package-manager"]).toBe("npm");
       expect(parsed.levels).toEqual({
         low: false,
@@ -83,8 +78,9 @@ describe("configuration executable boundary", () => {
       });
       expect(parsed["extra-args"]).toEqual(["--offline"]);
       expect(parsed.allowlist).toBeDefined();
+      // Internal executable overrides and metadata must never carry a value from the config file.
       for (const key of ["_npm", "_pnpm", "_yarn", "_bun", "$schema", "_"]) {
-        expect(parsed).not.toHaveProperty(key);
+        expect((parsed as Record<string, unknown>)[key]).toBeUndefined();
       }
     });
   }

@@ -99,11 +99,11 @@ try {
 
   const cli = path.join(consumer, "node_modules/audit-ci/dist/bin.js");
   assert.equal(run(process.execPath, [cli, "--version"], consumer).trim(), manifest.version);
-  assert.match(run(process.execPath, [cli, "--help"], consumer), /--package-manager/);
+  assert.match(run(process.execPath, [cli, "--help"], consumer), /--config/);
   if (process.platform !== "win32") {
     assert.match(
       run(path.join(consumer, "node_modules/.bin/audit-ci"), ["--help"], consumer),
-      /--package-manager/,
+      /--config/,
     );
   }
 
@@ -120,11 +120,13 @@ try {
   chmodSync(mockNpm, 0o755);
   writeFileSync(path.join(mockBin, "npm.cmd"), `@"${process.execPath}" "${mockNpm}" %*\r\n`);
   const env = { ...process.env, PATH: `${mockBin}${path.delimiter}${process.env.PATH ?? ""}` };
-  const args = [cli, "--package-manager", "npm", "--moderate"];
-  assert.match(run(process.execPath, args, consumer, 1, env), /NPM audit report results/);
+  writeFileSync(
+    path.join(consumer, "audit-ci.jsonc"),
+    '{\n// Packed CLI config test\n"package-manager": "npm", "moderate": true\n}\n',
+  );
   assert.match(
-    run(process.execPath, [...args, "--allowlist", "GHSA-rvg8-pwq2-xj7q"], consumer, 0, env),
-    /Passed npm security audit/,
+    run(process.execPath, [cli, "--config", "audit-ci.jsonc"], consumer, 1, env),
+    /NPM audit report results/,
   );
   writeFileSync(
     path.join(consumer, "audit-ci.jsonc"),
