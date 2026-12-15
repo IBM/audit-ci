@@ -3,7 +3,6 @@
   "compilerOptions": {
     "allowJs": true,
     "noEmit": true,
-    "importHelpers": true,
     "resolveJsonModule": true
   },
   "include": ["lib", "test"]
