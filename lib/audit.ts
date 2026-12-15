@@ -1,3 +1,4 @@
+import * as bunAuditor from "./bun-auditor.js";
 import { yellow } from "./colors.js";
 import { type ReportConfig } from "./common.js";
 import type { AuditCiFullConfig } from "./config.js";
@@ -21,11 +22,14 @@ const PARTIAL_RETRY_ERROR_MSG = {
   yarn: ["503 Service Unavailable", "Response code 503"],
   // TODO: Identify retry-able error message for pnpm
   pnpm: [],
+  // `bun audit` prints `POST <registry>/-/npm/v1/security/advisories/bulk - <status>`
+  // when the registry has no advisory endpoint (404) or is unavailable (503).
+  bun: ["security/advisories/bulk - 404", "security/advisories/bulk - 503"],
 } as const;
 
 function getAuditor(
-  packageManager: "npm" | "yarn" | "pnpm",
-): typeof yarnAuditor | typeof npmAuditor | typeof pnpmAuditor {
+  packageManager: "npm" | "yarn" | "pnpm" | "bun",
+): typeof yarnAuditor | typeof npmAuditor | typeof pnpmAuditor | typeof bunAuditor {
   switch (packageManager) {
     case "yarn": {
       return yarnAuditor;
@@ -35,6 +39,9 @@ function getAuditor(
     }
     case "pnpm": {
       return pnpmAuditor;
+    }
+    case "bun": {
+      return bunAuditor;
     }
     default: {
       packageManager satisfies never;

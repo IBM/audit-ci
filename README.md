@@ -4,9 +4,9 @@
 [![Build and test](https://github.com/IBM/audit-ci/actions/workflows/build.yml/badge.svg)](https://github.com/IBM/audit-ci/actions/workflows/build.yml)
 [![CodeQL](https://github.com/IBM/audit-ci/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/IBM/audit-ci/actions/workflows/codeql-analysis.yml)
 
-Run `npm audit`, `yarn audit`, or `pnpm audit` in CI and halt the build when an advisory at or above
-your chosen severity is found. Advisories you have reviewed and accepted can be allowlisted by
-module, advisory ID, or dependency path.
+Run `npm audit`, `yarn audit`, `pnpm audit`, or `bun audit` in CI and halt the build when an
+advisory at or above your chosen severity is found. Advisories you have reviewed and accepted can
+be allowlisted by module, advisory ID, or dependency path.
 
 ## Quick start
 
@@ -39,11 +39,13 @@ code completion through `$schema`, and centralizes configuration. See
 - Node >=22.12.0
 - _(Optional)_ Yarn ^1.12.3 || Yarn >=2.4.0 (Yarn 4 requires >=4.0.1)
 - _(Optional)_ PNPM >=4.3.0
-- _(Optional)_ Bun, via a Yarn-compatible `yarn.lock` (see [Bun](#bun))
+- _(Optional)_ Bun >=1.2.15 (`bun audit`)
 
 `audit-ci` selects the package manager automatically: it first reads `packageManager` from the
 audited `package.json`, then falls back to `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`,
-and `pnpm-lock.yaml`, in that order. An explicit `--package-manager` takes precedence.
+`pnpm-lock.yaml`, `bun.lock`, and `bun.lockb`, in that order. An explicit `--package-manager` takes
+precedence. If a project has both a `bun.lock` and a `yarn.lock`, it keeps auditing with Yarn; pass
+`--package-manager bun` to force Bun.
 
 ## Installation
 
@@ -54,6 +56,7 @@ Run `audit-ci` in CI without installing it into your project:
 npx audit-ci@^8 --config ./audit-ci.jsonc
 yarn dlx audit-ci@^8 --config ./audit-ci.jsonc
 pnpm dlx audit-ci@^8 --config ./audit-ci.jsonc
+bunx audit-ci@^8 --config ./audit-ci.jsonc
 ```
 
 Installing it as a devDependency also works, but CI may run a compromised dependency's
@@ -63,13 +66,14 @@ Installing it as a devDependency also works, but CI may run a compromised depend
 npm install -D audit-ci
 yarn add -D audit-ci
 pnpm install -D audit-ci
+bun add -D audit-ci
 ```
 
 ## CI examples
 
 Any CI that can run a shell command works. Run `audit-ci` as early as possible, before
-`npm install` / `yarn install` / `pnpm install`. The examples below assume moderate, high, and
-critical vulnerabilities should fail the build.
+`npm install` / `yarn install` / `pnpm install` / `bun install`. The examples below assume moderate,
+high, and critical vulnerabilities should fail the build.
 
 ### GitHub Actions
 
@@ -98,13 +102,16 @@ Auditing only pull requests avoids failing `main` when a vulnerability has no fi
 
 ### Bun
 
-Bun can emit a Yarn-compatible `yarn.lock`, which lets you audit a Bun project with `audit-ci`'s
-Yarn support (Yarn v1 is required for this path):
+Bun projects are detected by `bun.lock` (or `bun.lockb`) and audited with `bun audit`, which
+requires Bun >=1.2.15. The audit reads `bun.lock`, so `node_modules` does not need to exist:
 
 ```sh
-bun install --yarn
-npx audit-ci@^8 --package-manager yarn --config ./audit-ci.jsonc
+bunx audit-ci@^8 --config ./audit-ci.jsonc
 ```
+
+`--skip-dev` maps to `bun audit --production`, and `--registry` / `--extra-args` are passed through.
+Bun's audit report has no dependency paths, so a path allowlist match names the vulnerable module
+itself (for example `GHSA-pw2r-vq6v-hr8c|follow-redirects`), never a `>` chain.
 
 ## Configuration
 
@@ -124,7 +131,7 @@ Configuration file keys match the CLI options. `audit-ci` reads JSON, JSONC, and
   // Modules, advisories, and dependency paths to allowlist.
   "allowlist": ["GHSA-42xw-2xvc-qx8m", "axios", "*|vite>*"],
 
-  "package-manager": "auto", // "auto" | "npm" | "yarn" | "pnpm"
+  "package-manager": "auto", // "auto" | "npm" | "yarn" | "pnpm" | "bun"
   "report-type": "important", // "important" | "summary" | "full"
   "output-format": "text", // "text" | "json"
   "pass-enoaudit": false,
@@ -144,25 +151,25 @@ Configuration file keys match the CLI options. `audit-ci` reads JSON, JSONC, and
 
 > Prefer a config file over CLI arguments. See [Config file](#config-file).
 
-| Args | Alias               | Description                                                                   |
-| ---- | ------------------- | ----------------------------------------------------------------------------- |
-| -l   | `--low`             | Fail on low or higher vulnerabilities (default `false`)                       |
-| -m   | `--moderate`        | Fail on moderate or higher vulnerabilities (default `false`)                  |
-| -h   | `--high`            | Fail on high or higher vulnerabilities (default `false`)                      |
-| -c   | `--critical`        | Fail on critical vulnerabilities (default `false`)                            |
-| -p   | `--package-manager` | Package manager to audit: `auto`, `npm`, `yarn`, `pnpm` (default `auto`)      |
-| -a   | `--allowlist`       | Modules, advisories, and paths to allowlist (default `none`)                  |
-| -d   | `--directory`       | Directory containing the `package.json` to audit (default `./`)               |
-| -o   | `--output-format`   | Output format: `text`, `json` (default `text`)                                |
-|      | `--report-type`     | Report detail: `important`, `summary`, `full` (default `important`)           |
-|      | `--show-found`      | Show allowlisted advisories that are found (default `true`)                   |
-|      | `--show-not-found`  | Show allowlisted advisories that are not found (default `true`)               |
-|      | `--registry`        | Registry to resolve packages by name and version (default: unspecified)       |
-|      | `--retry-count`     | Attempts before failing when the registry is unavailable (default `5`)        |
-|      | `--pass-enoaudit`   | Pass if no audit runs because the registry returns ENOAUDIT (default `false`) |
-|      | `--skip-dev`        | Skip auditing devDependencies (default `false`)                               |
-|      | `--extra-args`      | Extra arguments to pass to the underlying audit command (default `[]`)        |
-|      | `--config`          | Path to the `audit-ci` configuration file                                     |
+| Args | Alias               | Description                                                                     |
+| ---- | ------------------- | ------------------------------------------------------------------------------- |
+| -l   | `--low`             | Fail on low or higher vulnerabilities (default `false`)                         |
+| -m   | `--moderate`        | Fail on moderate or higher vulnerabilities (default `false`)                    |
+| -h   | `--high`            | Fail on high or higher vulnerabilities (default `false`)                        |
+| -c   | `--critical`        | Fail on critical vulnerabilities (default `false`)                              |
+| -p   | `--package-manager` | Package manager to audit: `auto`, `npm`, `yarn`, `pnpm`, `bun` (default `auto`) |
+| -a   | `--allowlist`       | Modules, advisories, and paths to allowlist (default `none`)                    |
+| -d   | `--directory`       | Directory containing the `package.json` to audit (default `./`)                 |
+| -o   | `--output-format`   | Output format: `text`, `json` (default `text`)                                  |
+|      | `--report-type`     | Report detail: `important`, `summary`, `full` (default `important`)             |
+|      | `--show-found`      | Show allowlisted advisories that are found (default `true`)                     |
+|      | `--show-not-found`  | Show allowlisted advisories that are not found (default `true`)                 |
+|      | `--registry`        | Registry to resolve packages by name and version (default: unspecified)         |
+|      | `--retry-count`     | Attempts before failing when the registry is unavailable (default `5`)          |
+|      | `--pass-enoaudit`   | Pass if no audit runs because the registry returns ENOAUDIT (default `false`)   |
+|      | `--skip-dev`        | Skip auditing devDependencies (default `false`)                                 |
+|      | `--extra-args`      | Extra arguments to pass to the underlying audit command (default `[]`)          |
+|      | `--config`          | Path to the `audit-ci` configuration file                                       |
 
 Run `npx audit-ci --help` for the full list.
 
@@ -418,8 +425,8 @@ await npmAudit({
 });
 ```
 
-Use `yarnAudit` / `pnpmAudit` for the other package managers, or `runAuditCi()` to run the CLI from
-`process.argv` (it sets the exit code instead of throwing).
+Use `yarnAudit` / `pnpmAudit` / `bunAudit` for the other package managers, or `runAuditCi()` to run
+the CLI from `process.argv` (it sets the exit code instead of throwing).
 
 ## Limitations
 
@@ -435,8 +442,9 @@ Use `yarnAudit` / `pnpmAudit` for the other package managers, or `runAuditCi()` 
   Allowlisted advisories, and lower-severity advisories the package manager rolls up into a
   higher-severity parent, can still appear there; the allowlist and severity thresholds only
   control pass/fail. Use `report-type: summary` for counts only.
-- Bun is supported by exporting a Yarn-compatible `yarn.lock`; auditing it requires Yarn v1. See
-  [Bun](#bun).
+- Bun's audit report has no dependency paths: path allowlists match the vulnerable module itself
+  (e.g. `GHSA-pw2r-vq6v-hr8c|follow-redirects`), not `>` chains. When `bun.lock` and `yarn.lock`
+  both exist, auditing still uses Yarn unless `--package-manager bun` is set.
 
 ## Migrating
 

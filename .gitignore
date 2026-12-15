@@ -28,4 +28,5 @@ test/**/package.json
 test/**/package-lock.json
 test/**/yarn.lock
 test/**/pnpm-lock.yaml
+test/**/bun.lock
 test/**/.yarnrc.yml

@@ -1,0 +1,6 @@
+#!/usr/bin/env node
+/* eslint-disable */
+// Fake Bun that fails like an unavailable registry: nothing on stdout, a
+// `security/advisories/bulk` error on stderr, non-zero exit.
+console.error("error: POST https://registry.example.com/-/npm/v1/security/advisories/bulk - 503");
+process.exitCode = 1;

@@ -1,6 +1,11 @@
 import path from "node:path";
 import url from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import {
+  audit as auditBun,
+  auditWithFullConfig as auditWithFullConfigBun,
+  type BunAuditReport,
+} from "../lib/bun-auditor.js";
 import { yellow } from "../lib/colors.js";
 import * as common from "../lib/common.js";
 import { mapAuditCiConfigToAuditCiFullConfig } from "../lib/config.js";
@@ -13,6 +18,7 @@ import {
   auditWithFullConfig as auditWithFullConfigYarn,
   reportClassic,
 } from "../lib/yarn-auditor.js";
+import untypedReportBunSeverities from "./bun-severities/bun-output.json" with { type: "json" };
 import {
   config,
   readYarnBerryAuditOutput,
@@ -20,6 +26,8 @@ import {
   testDirectory,
 } from "./common.js";
 import reportNpmNone from "./npm-none/npm-output.json" with { type: "json" };
+
+const reportBunSeverities = untypedReportBunSeverities as BunAuditReport;
 
 const yarnBerryPath = path.resolve(
   path.dirname(url.fileURLToPath(import.meta.url)),
@@ -207,6 +215,106 @@ describe("yarn auditor integration", () => {
           directory: testDirectory("yarn-2-none"),
           low: true,
           _yarn: yarnBerryPath,
+        },
+        (summary) => summary,
+      );
+      expect(runProgramSpy).toHaveBeenCalled();
+    } finally {
+      runProgramSpy.mockRestore();
+    }
+  });
+});
+
+describe("bun auditor integration", () => {
+  it("uses bun audit arguments when auditing", async () => {
+    const runProgramSpy = vi
+      .spyOn(common, "runProgram")
+      .mockImplementation(async (_, __, ___, out) => {
+        out({});
+      });
+    try {
+      await auditWithFullConfigBun(
+        mapAuditCiConfigToAuditCiFullConfig({
+          "package-manager": "bun",
+          directory: testDirectory("bun-severities"),
+          low: true,
+          "skip-dev": true,
+          registry: "https://registry.example.com",
+          "extra-args": ["--foo"],
+          _bun: "/custom/bun",
+        }),
+      );
+      const command = runProgramSpy.mock.calls[0]?.[0];
+      const arguments_ = runProgramSpy.mock.calls[0]?.[1] as string[] | undefined;
+      expect(command).toBe("/custom/bun");
+      expect(arguments_).toEqual([
+        "audit",
+        "--json",
+        "--registry",
+        "https://registry.example.com",
+        "--production",
+        "--foo",
+      ]);
+    } finally {
+      runProgramSpy.mockRestore();
+    }
+  });
+
+  it("surfaces audit failures when the registry does not support audit", async () => {
+    const runProgramSpy = vi.spyOn(common, "runProgram").mockImplementation(async () => {
+      throw new Error(
+        "error: POST https://registry.example.com/-/npm/v1/security/advisories/bulk - 404",
+      );
+    });
+    try {
+      await expect(
+        auditWithFullConfigBun(
+          mapAuditCiConfigToAuditCiFullConfig({
+            "package-manager": "bun",
+            directory: testDirectory("bun-severities"),
+            low: true,
+          }),
+        ),
+      ).rejects.toThrow("security/advisories/bulk - 404");
+    } finally {
+      runProgramSpy.mockRestore();
+    }
+  });
+
+  it("throws when bun writes to stderr with otherwise valid output", async () => {
+    const runProgramSpy = vi
+      .spyOn(common, "runProgram")
+      .mockImplementation(async (_, __, ___, out, err) => {
+        err("warning: skipped packages from a scoped registry");
+        out({});
+      });
+    try {
+      await expect(
+        auditWithFullConfigBun(
+          mapAuditCiConfigToAuditCiFullConfig({
+            "package-manager": "bun",
+            directory: testDirectory("bun-severities"),
+            low: true,
+          }),
+        ),
+      ).rejects.toThrow("Invocation of bun audit failed");
+    } finally {
+      runProgramSpy.mockRestore();
+    }
+  });
+
+  it("exposes the audit helper", async () => {
+    const runProgramSpy = vi
+      .spyOn(common, "runProgram")
+      .mockImplementation(async (_, __, ___, out) => {
+        out(reportBunSeverities);
+      });
+    try {
+      await auditBun(
+        {
+          "package-manager": "bun",
+          directory: testDirectory("bun-severities"),
+          critical: true,
         },
         (summary) => summary,
       );
