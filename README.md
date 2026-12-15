@@ -36,7 +36,7 @@ centralizes configuration. All configuration lives there; CLI options were remov
 
 ## Requirements
 
-- Node >=22.12.0
+- Node >=22.13.0
 - _(Optional)_ Yarn ^1.12.3 || Yarn >=2.4.0 (Yarn 4 requires >=4.0.1)
 - _(Optional)_ PNPM >=4.3.0
 - _(Optional)_ Bun >=1.2.15 (`bun audit`)
@@ -432,7 +432,7 @@ the CLI from `process.argv` (it sets the exit code instead of throwing).
 
 ### To v8
 
-Version 8 requires Node 22.12.0 or newer and publishes ESM only. **CLI options were removed**: the
+Version 8 requires Node 22.13.0 or newer and publishes ESM only. **CLI options were removed**: the
 CLI accepts only `--config <path>` (now required), `--help`, and `--version`. Move flags into the
 config file; keys match the old option names:
 

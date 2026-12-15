@@ -1,4 +1,4 @@
-import { sync as spawnSync } from "cross-spawn";
+import { spawnSync } from "cross-spawn";
 import semver from "semver";
 
 export const MINIMUM_YARN_CLASSIC_VERSION = "1.12.3";

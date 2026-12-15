@@ -25,7 +25,7 @@ For a list of the maintainers, see the [MAINTAINERS.md](MAINTAINERS.md) page.
 
 ## Setup
 
-Use Node 22.12.0 or newer. CI tests that minimum version and the current Node 24 and 26 releases.
+Use Node 22.13.0 or newer. CI tests that minimum version and the current Node 24 and 26 releases.
 
 1. `git clone git@github.com:IBM/audit-ci.git`
 1. `cd audit-ci`
