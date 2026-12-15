@@ -72,4 +72,14 @@ describe("mapArgvToAuditCiConfig", () => {
     );
     expect(config["package-manager"]).toBe("yarn");
   });
+
+  it("resolves bun from argv auto-detection", () => {
+    const config = mapArgvToAuditCiConfig(
+      baseArgv({
+        "package-manager": "auto",
+        directory: testDirectory("bun-severities"),
+      }),
+    );
+    expect(config["package-manager"]).toBe("bun");
+  });
 });

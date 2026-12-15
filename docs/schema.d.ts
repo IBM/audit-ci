@@ -39,7 +39,7 @@ export interface Schema {
    *
    * @default "auto"
    */
-  "package-manager"?: "npm" | "yarn" | "pnpm" | "auto";
+  "package-manager"?: "npm" | "yarn" | "pnpm" | "bun" | "auto";
 
   /**
    * Vulnerable modules, advisories, and paths to allowlist from preventing integration.

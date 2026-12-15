@@ -87,7 +87,7 @@
         "package-manager": {
           "default": "auto",
           "description": "Package manager to use for auditing.",
-          "enum": ["npm", "yarn", "pnpm", "auto"],
+          "enum": ["npm", "yarn", "pnpm", "bun", "auto"],
           "type": "string"
         },
         "pass-enoaudit": {

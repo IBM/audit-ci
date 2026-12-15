@@ -18,7 +18,7 @@ describe("configuration executable boundary", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  for (const key of ["_npm", "_pnpm", "_yarn", "_futureExecutable"]) {
+  for (const key of ["_npm", "_pnpm", "_yarn", "_bun", "_futureExecutable"]) {
     for (const source of ["file", "cli", "nested"] as const) {
       it(`rejects ${key} from ${source} before running an auditor`, () => {
         const marker = path.join(directory, "executed");
@@ -83,7 +83,7 @@ describe("configuration executable boundary", () => {
       });
       expect(parsed["extra-args"]).toEqual(["--offline"]);
       expect(parsed.allowlist).toBeDefined();
-      for (const key of ["_npm", "_pnpm", "_yarn", "$schema", "_"]) {
+      for (const key of ["_npm", "_pnpm", "_yarn", "_bun", "$schema", "_"]) {
         expect(parsed).not.toHaveProperty(key);
       }
     });

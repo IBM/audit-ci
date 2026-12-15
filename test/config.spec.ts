@@ -21,15 +21,22 @@ afterEach(() => {
 });
 
 describe("programmatic configuration", () => {
-  it.each(["package-lock.json", "npm-shrinkwrap.json", "yarn.lock"])("detects %s", (filename) => {
+  it.each([
+    ["package-lock.json", "npm"],
+    ["npm-shrinkwrap.json", "npm"],
+    ["yarn.lock", "yarn"],
+    ["pnpm-lock.yaml", "pnpm"],
+    ["bun.lock", "bun"],
+    ["bun.lockb", "bun"],
+  ] as const)("detects %s", (filename, expected) => {
     const directory = project({ [filename]: "{}" });
     expect(
       mapAuditCiConfigToAuditCiFullConfig({ directory, "package-manager": "auto" })[
         "package-manager"
       ],
-    ).toBe(filename === "yarn.lock" ? "yarn" : "npm");
+    ).toBe(expected);
   });
-  it.each(["yarn@4.18.1", "yarn@4.18.1+sha512.abc", " npm@12.0.0 "])(
+  it.each(["yarn@4.18.1", "yarn@4.18.1+sha512.abc", " npm@12.0.0 ", "bun@1.2.15"])(
     "prefers manifest declaration %s over stale lockfiles",
     (packageManager) => {
       const directory = project({
@@ -38,21 +45,17 @@ describe("programmatic configuration", () => {
         "yarn.lock": "",
       });
       expect(mapAuditCiConfigToAuditCiFullConfig({ directory })["package-manager"]).toBe(
-        packageManager.trim().startsWith("npm") ? "npm" : "yarn",
+        packageManager.trim().replace(/@.*$/, ""),
       );
     },
   );
-  it.each([
-    "{ invalid",
-    "null",
-    "{}",
-    '{"packageManager":42}',
-    '{"packageManager":"bun@1.0.0"}',
-    '{"packageManager":"yarn@"}',
-  ])("falls back to lockfiles for manifest %s", (manifest) => {
-    const directory = project({ "package.json": manifest, "yarn.lock": "" });
-    expect(mapAuditCiConfigToAuditCiFullConfig({ directory })["package-manager"]).toBe("yarn");
-  });
+  it.each(["{ invalid", "null", "{}", '{"packageManager":42}', '{"packageManager":"yarn@"}'])(
+    "falls back to lockfiles for manifest %s",
+    (manifest) => {
+      const directory = project({ "package.json": manifest, "yarn.lock": "" });
+      expect(mapAuditCiConfigToAuditCiFullConfig({ directory })["package-manager"]).toBe("yarn");
+    },
+  );
   it("preserves existing lockfile priority when no manager is declared", () => {
     const directory = project({ "package-lock.json": "{}", "yarn.lock": "" });
     expect(mapAuditCiConfigToAuditCiFullConfig({ directory })["package-manager"]).toBe("npm");
@@ -75,10 +78,12 @@ describe("programmatic configuration", () => {
       "package-manager": "npm",
       _npm: "/custom/npm",
       _yarn: "/custom/yarn",
+      _bun: "/custom/bun",
       "extra-args": ["\\--flag", "--foo"],
     });
     expect(config._npm).toBe("/custom/npm");
     expect(config._yarn).toBe("/custom/yarn");
+    expect(config._bun).toBe("/custom/bun");
     expect(config["extra-args"]).toEqual(["\\--flag", "--foo"]);
   });
   it("applies defaults", () => {

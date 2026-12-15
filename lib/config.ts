@@ -52,7 +52,7 @@ type AuditCiPreprocessedConfig = {
   /** Exit for critical vulnerabilities */
   critical: boolean;
   /** Package manager */
-  p: "auto" | "npm" | "yarn" | "pnpm";
+  p: "auto" | "npm" | "yarn" | "pnpm" | "bun";
   /** Show a full audit report */
   r: boolean;
   /** Show a full audit report */
@@ -62,7 +62,7 @@ type AuditCiPreprocessedConfig = {
   /** Show a summary audit report */
   summary: boolean;
   /** Package manager */
-  "package-manager": "auto" | "npm" | "yarn" | "pnpm";
+  "package-manager": "auto" | "npm" | "yarn" | "pnpm" | "bun";
   a: string[];
   allowlist: AllowlistRecord[];
   /** The directory containing the package.json to audit */
@@ -112,7 +112,7 @@ type ComplexConfig = Omit<
   | "critical"
 > & {
   /** Package manager */
-  "package-manager": "npm" | "yarn" | "pnpm";
+  "package-manager": "npm" | "yarn" | "pnpm" | "bun";
   /** An object containing a list of modules, advisories, and module paths that should not break the build if their vulnerability is found. */
   allowlist: Allowlist;
   /** The vulnerability levels to fail on, if `moderate` is set `true`, `high` and `critical` should be as well. */
@@ -132,6 +132,11 @@ type ComplexConfig = Omit<
    * @internal
    */
   _yarn?: string;
+  /**
+   * A path to bun, uses bun from `$PATH` if not specified
+   * @internal
+   */
+  _bun?: string;
 };
 
 export type AuditCiFullConfig = {
@@ -142,7 +147,7 @@ type AuditCiConfigComplex = Omit<
   Partial<AuditCiFullConfig>,
   "levels" | "allowlist" | "package-manager"
 > & {
-  "package-manager"?: "auto" | "npm" | "yarn" | "pnpm";
+  "package-manager"?: "auto" | "npm" | "yarn" | "pnpm" | "bun";
   allowlist?: AllowlistRecord[];
   low?: boolean;
   moderate?: boolean;
@@ -154,7 +159,9 @@ export type AuditCiConfig = {
   [K in keyof AuditCiConfigComplex]: AuditCiConfigComplex[K];
 };
 
-function readPackageManagerFromManifest(directory: string): "npm" | "yarn" | "pnpm" | undefined {
+function readPackageManagerFromManifest(
+  directory: string,
+): "npm" | "yarn" | "pnpm" | "bun" | undefined {
   try {
     const manifest: unknown = JSON.parse(
       readFileSync(path.resolve(directory, "package.json"), "utf8"),
@@ -166,8 +173,8 @@ function readPackageManagerFromManifest(directory: string): "npm" | "yarn" | "pn
     if (typeof field !== "string") {
       return undefined;
     }
-    const name = /^(npm|yarn|pnpm)@.+$/.exec(field.trim())?.[1];
-    if (name === "npm" || name === "yarn" || name === "pnpm") {
+    const name = /^(npm|yarn|pnpm|bun)@.+$/.exec(field.trim())?.[1];
+    if (name === "npm" || name === "yarn" || name === "pnpm" || name === "bun") {
       return name;
     }
   } catch {
@@ -182,13 +189,14 @@ function readPackageManagerFromManifest(directory: string): "npm" | "yarn" | "pn
  * @returns the non-`auto` package manager
  */
 function resolvePackageManagerType(
-  pmArgument: "auto" | "npm" | "yarn" | "pnpm",
+  pmArgument: "auto" | "npm" | "yarn" | "pnpm" | "bun",
   directory: string,
-): "npm" | "yarn" | "pnpm" {
+): "npm" | "yarn" | "pnpm" | "bun" {
   switch (pmArgument) {
     case "npm":
     case "pnpm":
-    case "yarn": {
+    case "yarn":
+    case "bun": {
       return pmArgument;
     }
     case "auto": {
@@ -213,8 +221,12 @@ function resolvePackageManagerType(
       if (pnpmLockExists) {
         return "pnpm";
       }
+      const bunLockExists = existsSync(getPath("bun.lock")) || existsSync(getPath("bun.lockb"));
+      if (bunLockExists) {
+        return "bun";
+      }
       throw new Error(
-        "Cannot establish package-manager type. Set package.json#packageManager or add package-lock.json, npm-shrinkwrap.json, yarn.lock, or pnpm-lock.yaml.",
+        "Cannot establish package-manager type. Set package.json#packageManager or add package-lock.json, npm-shrinkwrap.json, yarn.lock, pnpm-lock.yaml, bun.lock, or bun.lockb.",
       );
     }
     default: {
@@ -314,6 +326,7 @@ export function mapAuditCiConfigToAuditCiFullConfig(config: AuditCiConfig): Audi
     _npm: config._npm,
     _yarn: config._yarn,
     _pnpm: config._pnpm,
+    _bun: config._bun,
   };
   return fullConfig;
 }
@@ -361,7 +374,7 @@ export async function runYargs(): Promise<AuditCiFullConfig> {
         alias: "package-manager",
         default: defaults["package-manager"],
         describe: "Choose a package manager",
-        choices: ["auto", "npm", "yarn", "pnpm"],
+        choices: ["auto", "npm", "yarn", "pnpm", "bun"],
       },
       r: {
         alias: "report",

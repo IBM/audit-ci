@@ -1,0 +1,189 @@
+import { blue } from "./colors.js";
+import {
+  gitHubAdvisoryUrlToAdvisoryKey,
+  type ReportConfig,
+  reportAudit,
+  runProgram,
+} from "./common.js";
+import {
+  type AuditCiConfig,
+  type AuditCiFullConfig,
+  mapAuditCiConfigToAuditCiFullConfig,
+} from "./config.js";
+import Model, { type Summary } from "./model.js";
+
+interface BunAdvisory {
+  id: number;
+  url: string;
+  title: string;
+  severity: "critical" | "high" | "moderate" | "low" | "info";
+  vulnerable_versions: string;
+  cwe?: string[];
+  cvss?: { score: number; vectorString: string | null };
+}
+
+/**
+ * `bun audit --json` prints the raw registry response, an object keyed by
+ * vulnerable module name. It reports no dependency paths.
+ */
+export type BunAuditReport = Record<string, BunAdvisory[]>;
+
+async function runBunAudit(config: AuditCiFullConfig): Promise<BunAuditReport> {
+  const {
+    directory,
+    registry,
+    _bun,
+    "skip-dev": skipDevelopmentDependencies,
+    "extra-args": extraArguments,
+  } = config;
+  const bunExec = _bun || "bun";
+
+  const stdoutBuffer: BunAuditReport = {};
+  function outListener(data: BunAuditReport) {
+    Object.assign(stdoutBuffer, data);
+  }
+
+  const stderrBuffer: unknown[] = [];
+  function errorListener(line: unknown) {
+    stderrBuffer.push(line);
+  }
+
+  const cliArguments = ["audit", "--json"];
+  if (registry) {
+    cliArguments.push("--registry", registry);
+  }
+  if (skipDevelopmentDependencies) {
+    cliArguments.push("--production");
+  }
+  if (extraArguments) {
+    cliArguments.push(...extraArguments);
+  }
+  const options = { cwd: directory };
+  await runProgram(bunExec, cliArguments, options, outListener, errorListener);
+  if (stderrBuffer.length > 0) {
+    throw new Error(`Invocation of bun audit failed:\n${stderrBuffer.join("\n")}`);
+  }
+  return stdoutBuffer;
+}
+
+/**
+ * Convert Bun's report to the shape the Model understands. Bun's report has no
+ * paths, so each advisory is attributed to the vulnerable module itself.
+ */
+function toAdvisories(parsedOutput: BunAuditReport) {
+  const advisories: Record<
+    string,
+    {
+      id: number;
+      github_advisory_id: string;
+      severity: BunAdvisory["severity"];
+      module_name: string;
+      url: string;
+      findings: { paths: string[] }[];
+    }
+  > = {};
+  for (const [moduleName, moduleAdvisories] of Object.entries(parsedOutput)) {
+    for (const advisory of moduleAdvisories) {
+      advisories[`${advisory.id}|${moduleName}`] = {
+        id: advisory.id,
+        github_advisory_id: gitHubAdvisoryUrlToAdvisoryKey(advisory.url),
+        severity: advisory.severity,
+        module_name: moduleName,
+        url: advisory.url,
+        findings: [{ paths: [moduleName] }],
+      };
+    }
+  }
+  return { advisories };
+}
+
+function metadata(parsedOutput: BunAuditReport) {
+  const vulnerabilities = { info: 0, low: 0, moderate: 0, high: 0, critical: 0, total: 0 };
+  for (const moduleAdvisories of Object.values(parsedOutput)) {
+    for (const advisory of moduleAdvisories) {
+      if (advisory.severity in vulnerabilities) {
+        vulnerabilities[advisory.severity] += 1;
+      }
+      vulnerabilities.total += 1;
+    }
+  }
+  return { vulnerabilities };
+}
+
+function printReport(
+  parsedOutput: BunAuditReport,
+  levels: AuditCiFullConfig["levels"],
+  reportType: "full" | "important" | "summary",
+  outputFormat: "text" | "json",
+) {
+  const printReportObject = (text: string, object: unknown) => {
+    if (outputFormat === "text") {
+      console.log(blue, text);
+    }
+    console.log(JSON.stringify(object, undefined, 2));
+  };
+  switch (reportType) {
+    case "full": {
+      printReportObject("Bun audit report JSON:", parsedOutput);
+      break;
+    }
+    case "important": {
+      const relevantAdvisories: BunAuditReport = {};
+      for (const [moduleName, moduleAdvisories] of Object.entries(parsedOutput)) {
+        const relevant = moduleAdvisories.filter(
+          (advisory) => advisory.severity !== "info" && levels[advisory.severity],
+        );
+        if (relevant.length > 0) {
+          relevantAdvisories[moduleName] = relevant;
+        }
+      }
+      printReportObject("Bun audit report results:", {
+        advisories: relevantAdvisories,
+        metadata: metadata(parsedOutput),
+      });
+      break;
+    }
+    case "summary": {
+      printReportObject("Bun audit report summary:", metadata(parsedOutput));
+      break;
+    }
+    default: {
+      reportType satisfies never;
+      throw new Error(
+        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary']\`.`,
+      );
+    }
+  }
+}
+
+export function report(
+  parsedOutput: BunAuditReport,
+  config: AuditCiFullConfig,
+  reporter: (summary: Summary, config: ReportConfig, audit?: BunAuditReport) => Summary,
+) {
+  const { levels, "report-type": reportType, "output-format": outputFormat } = config;
+  printReport(parsedOutput, levels, reportType, outputFormat);
+  const model = new Model(config);
+  const summary = model.load(toAdvisories(parsedOutput));
+  return reporter(summary, config, parsedOutput);
+}
+
+/**
+ * Audit your Bun project!
+ *
+ * @returns Returns the audit report summary on resolve, `Error` on rejection.
+ */
+export async function auditWithFullConfig(config: AuditCiFullConfig, reporter = reportAudit) {
+  const parsedOutput = await runBunAudit(config);
+  return report(parsedOutput, config, reporter);
+}
+
+/**
+ * Audit your Bun project!
+ *
+ * @returns Returns the audit report summary on resolve, `Error` on rejection.
+ */
+export async function audit(config: AuditCiConfig, reporter = reportAudit) {
+  const fullConfig = mapAuditCiConfigToAuditCiFullConfig(config);
+  return await auditWithFullConfig(fullConfig, reporter);
+}
