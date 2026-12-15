@@ -40,8 +40,6 @@ export function config(
     directory: "./",
     registry: undefined,
     "pass-enoaudit": false,
-    report: false,
-    summary: false,
     "show-found": false,
     "output-format": "text",
     "skip-dev": false,

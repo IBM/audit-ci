@@ -1,72 +1,29 @@
 import { existsSync, readFileSync } from "node:fs";
 import * as path from "node:path";
+import { parseArgs } from "node:util";
 import jju from "jju";
-import yargs from "yargs";
-import { hideBin } from "yargs/helpers";
 import Allowlist, { type AllowlistRecord } from "./allowlist.js";
 import { mapVulnerabilityLevelInput, type VulnerabilityLevels } from "./map-vulnerability.js";
 
-function mapReportTypeInput(config: Pick<AuditCiPreprocessedConfig, "report-type">) {
-  const { "report-type": reportType } = config;
-  switch (reportType) {
-    case "full":
-    case "important":
-    case "summary": {
-      return reportType;
-    }
-    default: {
-      reportType satisfies never;
-      throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary']\`.`,
-      );
-    }
+/** Rejects a value that is not one of the allowed literals, naming the field and the choices. */
+function oneOfValue<T extends string>(label: string, allowed: readonly T[], value: string): T {
+  if (!(allowed as readonly string[]).includes(value)) {
+    throw new Error(
+      `Invalid ${label}: ${value}. Should be \`[${allowed.map((option) => `'${option}'`).join(", ")}]\`.`,
+    );
   }
+  return value as T;
 }
 
-function mapExtraArgumentsInput(config: Pick<AuditCiPreprocessedConfig, "extra-args">) {
+function mapExtraArgumentsInput(config: { "extra-args": string[] }) {
   // These args will often be flags for another command, so we
   // want to have some way of escaping args that start with a -.
   // We'll look for and remove a single backslash at the start, if present.
   return config["extra-args"].map((a) => a.replace(/^\\/, ""));
 }
 
-/**
- * The output of `Yargs`'s `parse` function.
- * This is the type of the `argv` object.
- */
-type AuditCiPreprocessedConfig = {
-  /** Exit for low or above vulnerabilities */
-  l: boolean;
-  /** Exit for moderate or above vulnerabilities */
-  m: boolean;
-  /** Exit for high or above vulnerabilities */
-  h: boolean;
-  /** Exit for critical or above vulnerabilities */
-  c: boolean;
-  /** Exit for low or above vulnerabilities */
-  low: boolean;
-  /** Exit for moderate or above vulnerabilities */
-  moderate: boolean;
-  /** Exit for high or above vulnerabilities */
-  high: boolean;
-  /** Exit for critical vulnerabilities */
-  critical: boolean;
-  /** Package manager */
-  p: "auto" | "npm" | "yarn" | "pnpm" | "bun";
-  /** Show a full audit report */
-  r: boolean;
-  /** Show a full audit report */
-  report: boolean;
-  /** Show a summary audit report */
-  s: boolean;
-  /** Show a summary audit report */
-  summary: boolean;
-  /** Package manager */
-  "package-manager": "auto" | "npm" | "yarn" | "pnpm" | "bun";
-  a: string[];
-  allowlist: AllowlistRecord[];
-  /** The directory containing the package.json to audit */
-  d: string;
+// Rather than exporting a weird union type, we resolve the type to a simple object.
+type ComplexConfig = {
   /** The directory containing the package.json to audit */
   directory: string;
   /** show allowlisted advisories that are not found. */
@@ -75,8 +32,6 @@ type AuditCiPreprocessedConfig = {
   "show-found": boolean;
   /** the registry to resolve packages by name and version */
   registry?: string;
-  /** The format of the output of audit-ci */
-  o: "text" | "json";
   /** The format of the output of audit-ci */
   "output-format": "text" | "json";
   /** how the audit report is displayed. */
@@ -89,28 +44,6 @@ type AuditCiPreprocessedConfig = {
   "skip-dev": boolean;
   /** extra positional args for underlying audit command */
   "extra-args": string[];
-};
-
-// Rather than exporting a weird union type, we resolve the type to a simple object.
-type ComplexConfig = Omit<
-  AuditCiPreprocessedConfig,
-  // Remove single-letter options from the base config to avoid confusion.
-  | "allowlist"
-  | "a"
-  | "p"
-  | "o"
-  | "d"
-  | "s"
-  | "r"
-  | "l"
-  | "m"
-  | "h"
-  | "c"
-  | "low"
-  | "moderate"
-  | "high"
-  | "critical"
-> & {
   /** Package manager */
   "package-manager": "npm" | "yarn" | "pnpm" | "bun";
   /** An object containing a list of modules, advisories, and module paths that should not break the build if their vulnerability is found. */
@@ -245,49 +178,108 @@ const defaults = {
   "pass-enoaudit": false,
   "retry-count": 5,
   "report-type": "important" as const,
-  report: false,
   directory: "./",
   "package-manager": "auto" as const,
   "show-not-found": true,
   "show-found": true,
   registry: undefined,
-  summary: false,
   allowlist: [] as AllowlistRecord[],
   "output-format": "text" as const,
   "extra-args": [] as string[],
 };
 
-export function mapArgvToAuditCiConfig(argv: AuditCiPreprocessedConfig) {
-  const allowlist = Allowlist.mapConfigToAllowlist(argv);
+/** Config file keys accepted on top of the `defaults` keys. */
+const KNOWN_CONFIG_KEYS = new Set([...Object.keys(defaults), "$schema"]);
 
-  const { low, moderate, high, critical, "package-manager": packageManager, directory } = argv;
+/** The value shape accepted for a config key, derived from its default value. */
+function expectedConfigValueType(key: string): "array" | "boolean" | "number" | "string" {
+  const defaultValue = (defaults as Record<string, unknown>)[key];
+  if (Array.isArray(defaultValue)) {
+    return "array";
+  }
+  // `registry` has no default value; it is a string when set.
+  if (defaultValue === undefined) {
+    return "string";
+  }
+  return typeof defaultValue as "boolean" | "number" | "string";
+}
 
-  const resolvedPackageManager = resolvePackageManagerType(packageManager, directory);
+/** CLI options removed in v8, mapped to the config file key that replaces them. */
+const REMOVED_OPTIONS: Record<string, string> = {
+  l: '"low": true',
+  low: '"low": true',
+  m: '"moderate": true',
+  moderate: '"moderate": true',
+  h: '"high": true',
+  high: '"high": true',
+  c: '"critical": true',
+  critical: '"critical": true',
+  p: '"package-manager": "npm"',
+  "package-manager": '"package-manager": "npm"',
+  r: '"report-type": "full"',
+  report: '"report-type": "full"',
+  s: '"report-type": "summary"',
+  summary: '"report-type": "summary"',
+  a: '"allowlist": ["example"]',
+  allowlist: '"allowlist": ["example"]',
+  d: '"directory": "./"',
+  directory: '"directory": "./"',
+  o: '"output-format": "json"',
+  "output-format": '"output-format": "json"',
+  "show-found": '"show-found": true',
+  "show-not-found": '"show-not-found": true',
+  registry: '"registry": "https://registry.example.com"',
+  "report-type": '"report-type": "important"',
+  "retry-count": '"retry-count": 5',
+  "pass-enoaudit": '"pass-enoaudit": true',
+  "skip-dev": '"skip-dev": true',
+  "extra-args": '"extra-args": ["--offline"]',
+};
 
-  const result: AuditCiFullConfig = {
-    // Only public options may cross the CLI/config-file boundary.
-    report: argv["report"],
-    directory: argv["directory"],
-    summary: argv["summary"],
-    registry: argv["registry"],
-    "skip-dev": argv["skip-dev"],
-    "pass-enoaudit": argv["pass-enoaudit"],
-    "retry-count": argv["retry-count"],
-    "show-not-found": argv["show-not-found"],
-    "show-found": argv["show-found"],
-    "output-format": argv["output-format"],
-    "package-manager": resolvedPackageManager,
-    levels: mapVulnerabilityLevelInput({
-      low,
-      moderate,
-      high,
-      critical,
-    }),
-    "report-type": mapReportTypeInput(argv),
-    allowlist: allowlist,
-    "extra-args": mapExtraArgumentsInput(argv),
-  };
-  return result;
+const HELP_TEXT = `Audits NPM, Yarn, PNPM, and Bun projects in CI environments.
+
+Usage:
+  audit-ci --config <path>
+
+Options:
+  --config <path>  Path to the configuration file (JSON, JSONC, or JSON5). Required.
+  --help           Show this help message.
+  --version        Show the version number.
+
+All configuration lives in the config file; CLI options were removed in v8.
+See https://github.com/IBM/audit-ci#configuration for supported keys.`;
+
+function parseCliArguments() {
+  try {
+    return parseArgs({
+      args: process.argv.slice(2),
+      allowPositionals: false,
+      options: {
+        config: { type: "string" },
+        help: { type: "boolean" },
+        version: { type: "boolean" },
+      },
+      strict: true,
+    }).values;
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    const [, removedOption] = /Unknown option '(-{1,2}[^']+)'/.exec(message) ?? [];
+    const replacement = removedOption
+      ? REMOVED_OPTIONS[removedOption.replace(/^-+/, "")]
+      : undefined;
+    if (removedOption && replacement) {
+      throw new Error(
+        `${removedOption} was removed in v8. Add ${replacement} to your audit-ci config file instead.\n\n` +
+          "See https://github.com/IBM/audit-ci#to-v8.",
+        { cause: error },
+      );
+    }
+    throw new Error(
+      `${message}\n\naudit-ci accepts only \`--config <path>\`, \`--help\`, and \`--version\`; ` +
+        "all configuration lives in the config file.\nSee https://github.com/IBM/audit-ci#configuration.",
+      { cause: error },
+    );
+  }
 }
 
 export function mapAuditCiConfigToAuditCiFullConfig(config: AuditCiConfig): AuditCiFullConfig {
@@ -311,15 +303,21 @@ export function mapAuditCiConfigToAuditCiFullConfig(config: AuditCiConfig): Audi
     "skip-dev": config["skip-dev"] ?? defaults["skip-dev"],
     "pass-enoaudit": config["pass-enoaudit"] ?? defaults["pass-enoaudit"],
     "retry-count": config["retry-count"] ?? defaults["retry-count"],
-    "report-type": config["report-type"] ?? defaults["report-type"],
+    "report-type": oneOfValue(
+      "report type",
+      ["important", "full", "summary"] as const,
+      config["report-type"] ?? defaults["report-type"],
+    ),
     "package-manager": resolvedPackageManager,
     directory,
-    report: config.report ?? defaults.report,
     registry: config.registry ?? defaults.registry,
     "show-not-found": config["show-not-found"] ?? defaults["show-not-found"],
     "show-found": config["show-found"] ?? defaults["show-found"],
-    summary: config.summary ?? defaults.summary,
-    "output-format": config["output-format"] ?? defaults["output-format"],
+    "output-format": oneOfValue(
+      "output format",
+      ["text", "json"] as const,
+      config["output-format"] ?? defaults["output-format"],
+    ),
     allowlist,
     levels,
     "extra-args": config["extra-args"] ?? defaults["extra-args"],
@@ -331,130 +329,70 @@ export function mapAuditCiConfigToAuditCiFullConfig(config: AuditCiConfig): Audi
   return fullConfig;
 }
 
-export async function runYargs(): Promise<AuditCiFullConfig> {
+/**
+ * Runs the CLI: `audit-ci --config <path>`.
+ *
+ * Returns `undefined` when `--help` or `--version` was handled and no audit should run.
+ */
+export async function runCli(): Promise<AuditCiFullConfig | undefined> {
   const { version } = JSON.parse(
     readFileSync(new URL("../package.json", import.meta.url), "utf8"),
   ) as { version: string };
-  const { argv } = yargs(hideBin(process.argv))
-    .version(version)
-    .config("config", (configPath) =>
-      // Supports JSON, JSONC, & JSON5
-      jju.parse(readFileSync(configPath, "utf8"), {
-        // When passing an allowlist using NSRecord syntax, yargs will throw an error
-        // "Invalid JSON config file". We need to add this flag to prevent that.
-        null_prototype: false,
-      }),
-    )
-    .options({
-      l: {
-        alias: "low",
-        default: defaults.low,
-        describe: "Exit for low vulnerabilities or higher",
-        type: "boolean",
-      },
-      m: {
-        alias: "moderate",
-        default: defaults.moderate,
-        describe: "Exit for moderate vulnerabilities or higher",
-        type: "boolean",
-      },
-      h: {
-        alias: "high",
-        default: defaults.high,
-        describe: "Exit for high vulnerabilities or higher",
-        type: "boolean",
-      },
-      c: {
-        alias: "critical",
-        default: defaults.critical,
-        describe: "Exit for critical vulnerabilities",
-        type: "boolean",
-      },
-      p: {
-        alias: "package-manager",
-        default: defaults["package-manager"],
-        describe: "Choose a package manager",
-        choices: ["auto", "npm", "yarn", "pnpm", "bun"],
-      },
-      r: {
-        alias: "report",
-        default: defaults.report,
-        describe: "Show a full audit report",
-        type: "boolean",
-      },
-      s: {
-        alias: "summary",
-        default: defaults.summary,
-        describe: "Show a summary audit report",
-        type: "boolean",
-      },
-      a: {
-        alias: "allowlist",
-        default: [],
-        describe:
-          "Allowlist module names (example), advisories (123), and module paths (123|example1>example2)",
-        type: "array",
-      },
-      d: {
-        alias: "directory",
-        default: "./",
-        describe: "The directory containing the package.json to audit",
-        type: "string",
-      },
-      o: {
-        alias: "output-format",
-        default: "text",
-        describe: "The format of the output of audit-ci",
-        choices: ["text", "json"],
-      },
-      "show-found": {
-        default: defaults["show-found"],
-        describe: "Show allowlisted advisories that are found",
-        type: "boolean",
-      },
-      "show-not-found": {
-        default: defaults["show-not-found"],
-        describe: "Show allowlisted advisories that are not found",
-        type: "boolean",
-      },
-      registry: {
-        default: defaults.registry,
-        describe: "The registry to resolve packages by name and version",
-        type: "string",
-      },
-      "report-type": {
-        default: defaults["report-type"],
-        describe: "Format for the audit report results",
-        type: "string",
-        choices: ["important", "summary", "full"],
-      },
-      "retry-count": {
-        default: defaults["retry-count"],
-        describe: "The number of attempts audit-ci calls an unavailable registry before failing",
-        type: "number",
-      },
-      "pass-enoaudit": {
-        default: defaults["pass-enoaudit"],
-        describe: "Pass if no audit is performed due to the registry returning ENOAUDIT",
-        type: "boolean",
-      },
-      "skip-dev": {
-        default: defaults["skip-dev"],
-        describe: "Skip devDependencies",
-        type: "boolean",
-      },
-      "extra-args": {
-        default: [],
-        describe: "Pass additional arguments to the underlying audit command",
-        type: "array",
-      },
-    })
-    .option("$schema", { type: "string", hidden: true })
-    .strict()
-    .help("help");
 
-  // yargs doesn't support aliases + TypeScript
-  const awaitedArgv = (await argv) as unknown as AuditCiPreprocessedConfig;
-  const auditCiConfig = mapArgvToAuditCiConfig(awaitedArgv);
-  return auditCiConfig;
+  const values = parseCliArguments();
+
+  if (values.help) {
+    console.log(HELP_TEXT);
+    return undefined;
+  }
+  if (values.version) {
+    console.log(version);
+    return undefined;
+  }
+
+  const configPath = values.config;
+  if (configPath === undefined) {
+    throw new Error(
+      "audit-ci requires a config file. Pass one with `--config <path>`, for example " +
+        "`audit-ci --config ./audit-ci.jsonc`.\n\nSee https://github.com/IBM/audit-ci#configuration.",
+    );
+  }
+
+  let config: unknown;
+  try {
+    // Supports JSON, JSONC, & JSON5
+    config = jju.parse(readFileSync(configPath, "utf8"));
+  } catch (error: unknown) {
+    throw new Error(
+      `Cannot read config file ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    );
+  }
+  if (config === null || typeof config !== "object" || Array.isArray(config)) {
+    throw new Error(`Invalid config file ${configPath}: expected a JSON object.`);
+  }
+
+  for (const [key, value] of Object.entries(config as Record<string, unknown>)) {
+    if (!KNOWN_CONFIG_KEYS.has(key)) {
+      throw new Error(
+        `Unknown config key '${key}' in ${configPath}.\n\n` +
+          "See https://github.com/IBM/audit-ci#configuration for the supported keys.",
+      );
+    }
+    const expected = expectedConfigValueType(key);
+    const actual = Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
+    if (expected !== actual) {
+      throw new Error(
+        `Invalid config value for '${key}' in ${configPath}: expected ${expected}, got ${actual}.`,
+      );
+    }
+  }
+
+  const auditCiConfig = config as AuditCiConfig;
+  const extraArgs = auditCiConfig["extra-args"];
+  if (extraArgs) {
+    auditCiConfig["extra-args"] = mapExtraArgumentsInput({ "extra-args": extraArgs });
+  }
+
+  return mapAuditCiConfigToAuditCiFullConfig(auditCiConfig);
 }

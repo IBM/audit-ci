@@ -30,8 +30,8 @@ npx audit-ci@^8 --config ./audit-ci.jsonc
 }
 ```
 
-A config file is recommended over long CLI invocations: it documents your allowlist, supports
-code completion through `$schema`, and centralizes configuration. See
+The config file documents your allowlist, supports code completion through `$schema`, and
+centralizes configuration. All configuration lives there; CLI options were removed in v8. See
 [Configuration](#configuration) and [Examples](#examples).
 
 ## Requirements
@@ -43,9 +43,9 @@ code completion through `$schema`, and centralizes configuration. See
 
 `audit-ci` selects the package manager automatically: it first reads `packageManager` from the
 audited `package.json`, then falls back to `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`,
-`pnpm-lock.yaml`, `bun.lock`, and `bun.lockb`, in that order. An explicit `--package-manager` takes
-precedence. If a project has both a `bun.lock` and a `yarn.lock`, it keeps auditing with Yarn; pass
-`--package-manager bun` to force Bun.
+`pnpm-lock.yaml`, `bun.lock`, and `bun.lockb`, in that order. An explicit `package-manager` config
+key takes precedence. If a project has both a `bun.lock` and a `yarn.lock`, it keeps auditing with
+Yarn; set `"package-manager": "bun"` to force Bun.
 
 ## Installation
 
@@ -109,15 +109,15 @@ requires Bun >=1.2.15. The audit reads `bun.lock`, so `node_modules` does not ne
 bunx audit-ci@^8 --config ./audit-ci.jsonc
 ```
 
-`--skip-dev` maps to `bun audit --production`, and `--registry` / `--extra-args` are passed through.
-Bun's audit report has no dependency paths, so a path allowlist match names the vulnerable module
-itself (for example `GHSA-pw2r-vq6v-hr8c|follow-redirects`), never a `>` chain.
+`"skip-dev": true` maps to `bun audit --production`, and `registry` / `extra-args` are passed
+through. Bun's audit report has no dependency paths, so a path allowlist match names the vulnerable
+module itself (for example `GHSA-pw2r-vq6v-hr8c|follow-redirects`), never a `>` chain.
 
 ## Configuration
 
 ### Config file
 
-Configuration file keys match the CLI options. `audit-ci` reads JSON, JSONC, and JSON5.
+`audit-ci` reads JSON, JSONC, and JSON5. Every setting lives in the config file:
 
 ```jsonc
 {
@@ -144,34 +144,21 @@ Configuration file keys match the CLI options. `audit-ci` reads JSON, JSONC, and
 }
 ```
 
-> Avoid setting `directory` in a config file: it is resolved relative to where the command runs,
-> not where the config file lives. Pass `--directory` on the CLI instead.
+> `directory` is resolved relative to where the command runs, not where the config file lives.
 
-### CLI options
+### CLI
 
-> Prefer a config file over CLI arguments. See [Config file](#config-file).
+The CLI accepts exactly:
 
-| Args | Alias               | Description                                                                     |
-| ---- | ------------------- | ------------------------------------------------------------------------------- |
-| -l   | `--low`             | Fail on low or higher vulnerabilities (default `false`)                         |
-| -m   | `--moderate`        | Fail on moderate or higher vulnerabilities (default `false`)                    |
-| -h   | `--high`            | Fail on high or higher vulnerabilities (default `false`)                        |
-| -c   | `--critical`        | Fail on critical vulnerabilities (default `false`)                              |
-| -p   | `--package-manager` | Package manager to audit: `auto`, `npm`, `yarn`, `pnpm`, `bun` (default `auto`) |
-| -a   | `--allowlist`       | Modules, advisories, and paths to allowlist (default `none`)                    |
-| -d   | `--directory`       | Directory containing the `package.json` to audit (default `./`)                 |
-| -o   | `--output-format`   | Output format: `text`, `json` (default `text`)                                  |
-|      | `--report-type`     | Report detail: `important`, `summary`, `full` (default `important`)             |
-|      | `--show-found`      | Show allowlisted advisories that are found (default `true`)                     |
-|      | `--show-not-found`  | Show allowlisted advisories that are not found (default `true`)                 |
-|      | `--registry`        | Registry to resolve packages by name and version (default: unspecified)         |
-|      | `--retry-count`     | Attempts before failing when the registry is unavailable (default `5`)          |
-|      | `--pass-enoaudit`   | Pass if no audit runs because the registry returns ENOAUDIT (default `false`)   |
-|      | `--skip-dev`        | Skip auditing devDependencies (default `false`)                                 |
-|      | `--extra-args`      | Extra arguments to pass to the underlying audit command (default `[]`)          |
-|      | `--config`          | Path to the `audit-ci` configuration file                                       |
+| Option            | Description                        |
+| ----------------- | ---------------------------------- |
+| `--config <path>` | Path to the config file. Required. |
+| `--help`          | Show usage.                        |
+| `--version`       | Show the version number.           |
 
-Run `npx audit-ci --help` for the full list.
+All configuration lives in the config file. Options that older versions accepted as flags map
+directly to config keys (`-m` → `"moderate": true`, `--pass-enoaudit` → `"pass-enoaudit": true`,
+...); see [Migrating to v8](#to-v8). Run `npx audit-ci --help` for usage.
 
 ## Allowlisting
 
@@ -325,12 +312,6 @@ Object records are active by default. Set `active` to `false` to disable one; an
 npx audit-ci@^8 --config ./audit-ci.jsonc
 ```
 
-Equivalent CLI:
-
-```sh
-npx audit-ci@^8 -m -a "GHSA-42xw-2xvc-qx8m" "GHSA-67mh-4wv8-2f99|@vitejs/plugin-react>vite>esbuild"
-```
-
 ### Fail on any vulnerability except one advisory and two modules, hide found allowlisted advisories
 
 ```json5
@@ -344,7 +325,7 @@ npx audit-ci@^8 -m -a "GHSA-42xw-2xvc-qx8m" "GHSA-67mh-4wv8-2f99|@vitejs/plugin-
 ```
 
 ```sh
-yarn dlx audit-ci@^8 -l -a "GHSA-38f5-ghc2-fcmv" lodash base64url --show-found false
+yarn dlx audit-ci@^8 --config ./audit-ci.json5
 ```
 
 ### Fail on critical vulnerabilities with the full report
@@ -358,7 +339,7 @@ yarn dlx audit-ci@^8 -l -a "GHSA-38f5-ghc2-fcmv" lodash base64url --show-found f
 ```
 
 ```sh
-pnpm dlx audit-ci@^8 --critical --report-type full
+pnpm dlx audit-ci@^8 --config ./audit-ci.jsonc
 ```
 
 ### Never fail, but show the summary report
@@ -371,7 +352,7 @@ pnpm dlx audit-ci@^8 --critical --report-type full
 ```
 
 ```sh
-npx audit-ci@^8 --report-type summary
+npx audit-ci@^8 --config ./audit-ci.jsonc
 ```
 
 ### Pass extra arguments to Yarn Berry (Yarn >=3.3.0)
@@ -384,21 +365,22 @@ npx audit-ci@^8 --report-type summary
 ```
 
 ```sh
-npx audit-ci@^8 --extra-args '\--exclude' example
+npx audit-ci@^8 --config ./audit-ci.jsonc
 ```
 
 ### Audit a different directory
 
-`--directory` sets which `package.json` to audit; `--config` points at the configuration file.
+`directory` sets which `package.json` to audit; `--config` still points at the configuration file.
 
 ```sh
-npx audit-ci@^8 --directory ./packages/app --config ./ci/audit-ci.jsonc
+npx audit-ci@^8 --config ./ci/audit-ci.jsonc
 ```
 
 ```jsonc
 // ./ci/audit-ci.jsonc
 {
   "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
+  "directory": "./packages/app",
   "moderate": true,
   "package-manager": "pnpm",
   "allowlist": [
@@ -444,16 +426,47 @@ the CLI from `process.argv` (it sets the exit code instead of throwing).
   control pass/fail. Use `report-type: summary` for counts only.
 - Bun's audit report has no dependency paths: path allowlists match the vulnerable module itself
   (e.g. `GHSA-pw2r-vq6v-hr8c|follow-redirects`), not `>` chains. When `bun.lock` and `yarn.lock`
-  both exist, auditing still uses Yarn unless `--package-manager bun` is set.
+  both exist, auditing still uses Yarn unless `"package-manager": "bun"` is set.
 
 ## Migrating
 
 ### To v8
 
-Version 8 requires Node 22.12.0 or newer and publishes ESM only. CLI commands and JSON/JSONC/JSON5
-config files keep their existing formats. Programmatic consumers must replace synchronous
-`require("audit-ci")` with ESM imports or a CommonJS dynamic import. Projects that need the v7
-CommonJS build can stay on `audit-ci@^7`.
+Version 8 requires Node 22.12.0 or newer and publishes ESM only. **CLI options were removed**: the
+CLI accepts only `--config <path>` (now required), `--help`, and `--version`. Move flags into the
+config file; keys match the old option names:
+
+| Removed option                      | Config-file replacement                                           |
+| ----------------------------------- | ----------------------------------------------------------------- |
+| `-l` / `--low`                      | `"low": true`                                                     |
+| `-m` / `--moderate`                 | `"moderate": true`                                                |
+| `-h` / `--high`                     | `"high": true`                                                    |
+| `-c` / `--critical`                 | `"critical": true`                                                |
+| `-p` / `--package-manager`          | `"package-manager": "auto" \| "npm" \| "yarn" \| "pnpm" \| "bun"` |
+| `-a` / `--allowlist`                | `"allowlist": ["example"]`                                        |
+| `-d` / `--directory`                | `"directory": "./"`                                               |
+| `-o` / `--output-format`            | `"output-format": "text" \| "json"`                               |
+| `-r` / `--report`                   | `"report-type": "full"`                                           |
+| `-s` / `--summary`                  | `"report-type": "summary"`                                        |
+| `--report-type`                     | `"report-type": "important" \| "summary" \| "full"`               |
+| `--show-found` / `--show-not-found` | `"show-found": true` / `"show-not-found": true`                   |
+| `--registry`                        | `"registry": "https://registry.example.com"`                      |
+| `--retry-count`                     | `"retry-count": 5`                                                |
+| `--pass-enoaudit`                   | `"pass-enoaudit": true`                                           |
+| `--skip-dev`                        | `"skip-dev": true`                                                |
+| `--extra-args`                      | `"extra-args": ["--offline"]`                                     |
+
+Values are type-checked: severities are booleans, `allowlist` and `extra-args` are arrays,
+`retry-count` is a number, and `output-format` must be `"text"` or `"json"`.
+
+For example, `npx audit-ci@^8 -m -a GHSA-42xw-2xvc-qx8m` becomes a config file with:
+
+```jsonc
+{ "moderate": true, "allowlist": ["GHSA-42xw-2xvc-qx8m"] }
+```
+
+Programmatic consumers must replace synchronous `require("audit-ci")` with ESM imports or a
+CommonJS dynamic import. Projects that need the v7 CLI or CommonJS build can stay on `audit-ci@^7`.
 
 ### From v6 and earlier (codemod)
 
@@ -480,8 +493,8 @@ Performed migration from NPM advisories to GitHub advisories
 
 ### What do I do when NPM/Yarn breaks my build while returning ENOAUDIT?
 
-`--pass-enoaudit` passes when no audit runs because the registry returns ENOAUDIT. It is `false` by
-default to avoid merging in a vulnerable package. Add it to the CLI or the config file if passing
+`"pass-enoaudit": true` passes when no audit runs because the registry returns ENOAUDIT. It is
+`false` by default to avoid merging in a vulnerable package. Add it to the config file if passing
 matters more to your project.
 
 ## Contributing

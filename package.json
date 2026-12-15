@@ -64,8 +64,7 @@
     "jsonstream-next": "^3.0.0",
     "readline-transform": "2.0.0",
     "semver": "^7.8.6",
-    "tslib": "^2.0.0",
-    "yargs": "^17.0.0"
+    "tslib": "^2.0.0"
   },
   "devDependencies": {
     "@tsconfig/node22": "^22.0.0",
@@ -74,7 +73,6 @@
     "@types/jju": "^1.4.5",
     "@types/jsonstream-next": "^3.0.3",
     "@types/semver": "^7.8.0",
-    "@types/yargs": "^17.0.35",
     "@vitest/coverage-v8": "^5.1.0",
     "oxfmt": "^0.76.0",
     "oxlint": "^1.91.0",
