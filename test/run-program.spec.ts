@@ -299,4 +299,21 @@ describe("runProgram", () => {
       ),
     ).rejects.toThrow();
   });
+
+  it("rejects a heap-exhausted process that already emitted audit output", async () => {
+    // A memory-exhausted package manager (yarn audit, #190) prints Node's heap
+    // dump before aborting; the partial audit output must not pass the build.
+    await expect(
+      runProgram(
+        process.execPath,
+        [
+          "-e",
+          "console.log(JSON.stringify({advisories:{}})); console.error('<--- Last few GCs --->'); console.error('FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory'); process.exit(134)",
+        ],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow("heap out of memory");
+  });
 });
