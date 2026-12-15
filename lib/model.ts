@@ -141,7 +141,11 @@ class Model {
       allowlistedPathsFoundSet.add(path);
     }
 
-    this.allowlistedPathsFound.push(...allowlistedPathsFoundSet);
+    // Loops, not `push(...spread)`: a spread overflows the call stack once an
+    // advisory has on the order of a hundred thousand paths.
+    for (const path of allowlistedPathsFoundSet) {
+      this.allowlistedPathsFound.push(path);
+    }
 
     const isAllowListed = falsy.length === 0;
     if (isAllowListed) {
@@ -149,7 +153,9 @@ class Model {
     }
 
     this.advisoriesFound.push({ ...advisory, github_advisory_id: githubAdvisoryId });
-    this.advisoryPathsFound.push(...falsy);
+    for (const path of falsy) {
+      this.advisoryPathsFound.push(path);
+    }
   }
 
   load(
@@ -236,22 +242,29 @@ class Model {
       // produce both paths instead of truncating one based on traversal order.
       const pathsTo = (module: string): string[] => {
         const paths = new Set<string>();
+        const cutPaths = new Set<string>();
         const walk = (current: string, chain: string[], visited: ReadonlySet<string>) => {
-          const vulnerability = vulnerabilities[current];
-          const next = [...(dependentsByModule.get(current) ?? [])]
+          const dependents = dependentsByModule.get(current);
+          const next = [...(dependents ?? [])]
             .filter((dependent) => !visited.has(dependent))
             .toSorted((a, b) => a.localeCompare(b));
           for (const dependent of next) {
             walk(dependent, [...chain, dependent], new Set([...visited, dependent]));
           }
-          // A direct dependency is a root even when other packages also depend
-          // on it; a module with no unvisited dependents is the top of the tree.
-          if (vulnerability?.isDirect || next.length === 0) {
+          if (vulnerabilities[current].isDirect || !dependents?.size) {
+            // A direct dependency is a root even when other packages also
+            // depend on it; a module with no dependents is the top of the tree.
             paths.add(chain.toReversed().join(">"));
+          } else if (next.length === 0) {
+            // The branch stopped at a module it already walked through, so it
+            // never reached the top. This is not a real path.
+            cutPaths.add(chain.toReversed().join(">"));
           }
         };
         walk(module, [module], new Set([module]));
-        return [...paths].sort((a, b) => a.localeCompare(b));
+        // An advisory with no path counts as allowlisted, so if a cycle hid
+        // every real top, report the cut paths rather than nothing.
+        return [...(paths.size ? paths : cutPaths)].sort((a, b) => a.localeCompare(b));
       };
 
       for (const [moduleName, vulnerability] of Object.entries(vulnerabilities)) {
