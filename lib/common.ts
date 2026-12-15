@@ -251,11 +251,15 @@ export function runProgram(
       }
       // A signal-terminated child (`null` exit code) produced an incomplete
       // stream; unlike a normal vulnerability exit code, reject regardless of
-      // any output already seen. Otherwise a non-zero exit with no recognized
-      // audit output means the audit did not run; silently passing would hide
-      // that from a security check. A non-zero exit *with* audit output is
-      // normal (vulnerabilities found / registry error payload).
-      if (signal !== null || (exitCode !== 0 && !sawAuditOutput)) {
+      // any output already seen. A heap-exhausted package manager (Node's
+      // `<--- Last few GCs --->` / `FATAL ERROR: ... heap out of memory`) may
+      // also die after streaming parseable audit lines; an out-of-memory audit
+      // is incomplete and must never pass. Otherwise a non-zero exit with no
+      // recognized audit output means the audit did not run; silently passing
+      // would hide that from a security check. A non-zero exit *with* audit
+      // output is normal (vulnerabilities found / registry error payload).
+      const heapExhausted = /Last few GCs|heap out of memory/i.test(stderrText.join(""));
+      if (signal !== null || heapExhausted || (exitCode !== 0 && !sawAuditOutput)) {
         // Include BOTH sources (don't drop stdout diagnostic when any stderr
         // noise exists) so retry matching (`not support audit`, `503`, ...)
         // sees the actual audit failure.

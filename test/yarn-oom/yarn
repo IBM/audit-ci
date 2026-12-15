@@ -1,0 +1,39 @@
+#!/usr/bin/env node
+/* eslint-disable */
+// Fake Yarn Classic that exhausts its heap mid-audit (#190, #103). `yarn -v`
+// still reports a supported version, so the classic audit path is used.
+//
+// Modes mirror the two reported symptoms:
+//   AUDIT_CI_FAKE_OOM=stdout: Node's GC dump replaces the JSON stream on
+//     stdout (the original `Invalid JSON (Unexpected " " ...)` crash).
+//   default: a parseable, non-failing advisory was already emitted and the
+//     heap dump follows on stderr, so only the dump reveals the incomplete
+//     audit.
+if (process.argv.slice(2).includes("-v")) {
+  console.log("1.22.19");
+  process.exit(0);
+}
+if (process.env.AUDIT_CI_FAKE_OOM === "stdout") {
+  console.log("<--- Last few GCs --->");
+} else {
+  console.log(
+    JSON.stringify({
+      type: "auditAdvisory",
+      data: {
+        advisory: {
+          findings: [{ version: "0.0.5", paths: ["open"] }],
+          module_name: "open",
+          severity: "low",
+          github_advisory_id: "GHSA-28xh-wpgr-7fm8",
+          id: 1090848,
+          url: "https://github.com/advisories/GHSA-28xh-wpgr-7fm8",
+        },
+      },
+    }),
+  );
+  console.error("<--- Last few GCs --->");
+  console.error(
+    "FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory",
+  );
+}
+process.exitCode = 134;
