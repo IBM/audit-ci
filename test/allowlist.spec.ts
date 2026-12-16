@@ -78,6 +78,14 @@ describe("Allowlist", () => {
     expect(modules).to.deep.equal([]);
     expect(paths).to.deep.equal([]);
   });
+  it("defaults a missing allowlist to empty", () => {
+    const allowlist = Allowlist.mapConfigToAllowlist({
+      allowlist: undefined as unknown as AllowlistRecord[],
+    });
+    expect(allowlist.modules).to.deep.equal([]);
+    expect(allowlist.advisories).to.deep.equal([]);
+    expect(allowlist.paths).to.deep.equal([]);
+  });
   it("can map config to modules Allowlist", () => {
     const { advisories, modules, paths } = Allowlist.mapConfigToAllowlist({
       allowlist: ["axios", "mocha"],

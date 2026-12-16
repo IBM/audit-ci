@@ -82,6 +82,28 @@ describe("npm auditor integration", () => {
     }
   });
 
+  it("throws when npm writes an error to stderr", async () => {
+    const runProgramSpy = vi
+      .spyOn(common, "runProgram")
+      .mockImplementation(async (_, __, ___, out, stderr) => {
+        out(reportNpmNone);
+        stderr("npm audit failed");
+      });
+    try {
+      await expect(
+        auditWithFullConfigNpm(
+          mapAuditCiConfigToAuditCiFullConfig({
+            "package-manager": "npm",
+            directory: testDirectory("npm-none"),
+            low: true,
+          }),
+        ),
+      ).rejects.toThrow("Invocation of npm audit failed:\nnpm audit failed");
+    } finally {
+      runProgramSpy.mockRestore();
+    }
+  });
+
   it("exposes the audit helper", async () => {
     const runProgramSpy = vi
       .spyOn(common, "runProgram")

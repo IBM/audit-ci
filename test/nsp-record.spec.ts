@@ -26,6 +26,10 @@ describe("getNSPContent", () => {
       notes: "my notes",
     });
   });
+
+  it("throws for an empty NSPRecord", () => {
+    expect(() => getNSPContent({})).toThrow("Empty NSPRecord is invalid");
+  });
 });
 
 describe("isNSPRecordActive", () => {

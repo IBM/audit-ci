@@ -404,6 +404,18 @@ describe("npm-auditor", () => {
     );
     expect(summary).to.eql(summaryWithDefault());
   });
+  it("throws for an invalid report type", () => {
+    expect(() =>
+      report(
+        reportNpmNone,
+        config({
+          "report-type": "invalid" as Parameters<typeof report>[1]["report-type"],
+          "output-format": "json",
+        }),
+        (_summary) => _summary,
+      ),
+    ).toThrow("Invalid report type");
+  });
   // it("fails errors with code ENOAUDIT on a valid site with no audit", (done) => {
   //   audit(
   //     config({

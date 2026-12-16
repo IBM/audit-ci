@@ -4,7 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { yellow } from "../lib/colors.js";
 import * as common from "../lib/common.js";
 import Model from "../lib/model.js";
-import { auditWithFullConfig, reportBerry, reportClassic } from "../lib/yarn-auditor.js";
+import {
+  auditWithFullConfig,
+  reportBerry,
+  reportBerryTree,
+  reportClassic,
+} from "../lib/yarn-auditor.js";
 import * as yarnVersion from "../lib/yarn-version.js";
 import {
   config,
@@ -101,6 +106,40 @@ describe("yarn auditor reporting", () => {
         (_summary) => _summary,
       );
 
+      expect(logSpy).toHaveBeenCalled();
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("rejects an advisory tree response for classic yarn", () => {
+    expect(() =>
+      reportClassic(
+        [{ value: "pkg", children: {} } as never],
+        config({
+          directory: testDirectory("yarn-1-low"),
+          levels: { low: true },
+          "package-manager": "yarn",
+        }),
+        (_summary) => _summary,
+      ),
+    ).toThrow("Unexpected Yarn advisory tree response.");
+  });
+
+  it("prints Yarn 4 diagnostics in full report mode", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      reportBerryTree(
+        [{ type: "warning", data: "diagnostic" }],
+        config({
+          directory: testDirectory("yarn-4-low"),
+          levels: { low: true },
+          "package-manager": "yarn",
+          "report-type": "full",
+          "output-format": "text",
+        }),
+        (_summary) => _summary,
+      );
       expect(logSpy).toHaveBeenCalled();
     } finally {
       logSpy.mockRestore();
@@ -224,6 +263,29 @@ describe("yarn auditor runtime", () => {
       expect(arguments_).toContain("https://example.com");
     } finally {
       registrySpy.mockRestore();
+      runProgramSpy.mockRestore();
+    }
+  });
+
+  it("ignores non-error messages on stderr", async () => {
+    const runProgramSpy = vi
+      .spyOn(common, "runProgram")
+      .mockImplementation(async (_, __, ___, out, stderr) => {
+        stderr({ type: "warning", data: "warning" });
+        out(readYarnClassicAuditOutput("yarn-1-none"));
+      });
+    try {
+      await expect(
+        auditWithFullConfig(
+          config({
+            directory: testDirectory("yarn-1-none"),
+            levels: { low: true },
+            "package-manager": "yarn",
+            _yarn: yarnClassicPath,
+          }),
+        ),
+      ).resolves.toBeDefined();
+    } finally {
       runProgramSpy.mockRestore();
     }
   });
