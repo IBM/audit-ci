@@ -282,6 +282,28 @@ describe("bun auditor integration", () => {
     }
   });
 
+  it("fails when runProgram routes a stdout diagnostic instead of audit output", async () => {
+    const runProgramSpy = vi
+      .spyOn(common, "runProgram")
+      .mockImplementation(async (_, __, ___, out, err) => {
+        out({});
+        err("Your registry does not support audit requests");
+      });
+    try {
+      await expect(
+        auditWithFullConfigBun(
+          mapAuditCiConfigToAuditCiFullConfig({
+            "package-manager": "bun",
+            directory: testDirectory("bun-severities"),
+            low: true,
+          }),
+        ),
+      ).rejects.toThrow("Invocation of bun audit failed");
+    } finally {
+      runProgramSpy.mockRestore();
+    }
+  });
+
   it("fails when bun skips packages from a scoped registry", async () => {
     const runProgramSpy = vi
       .spyOn(common, "runProgram")

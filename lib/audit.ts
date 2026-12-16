@@ -23,8 +23,24 @@ const PARTIAL_RETRY_ERROR_MSG = {
   // TODO: Identify retry-able error message for pnpm
   pnpm: [],
   // `bun audit` prints `POST <registry>/-/npm/v1/security/advisories/bulk - <status>`
-  // when the registry has no advisory endpoint (404) or is unavailable (503).
-  bun: ["security/advisories/bulk - 404", "security/advisories/bulk - 503"],
+  // when the registry has no advisory endpoint (404) or is unavailable (503),
+  // and warns with `BUN_SKIPPED_REGISTRY_WARNING` when it skips packages from a
+  // scoped registry instead of failing.
+  bun: [
+    "security/advisories/bulk - 404",
+    "security/advisories/bulk - 503",
+    bunAuditor.BUN_SKIPPED_REGISTRY_WARNING,
+  ],
+} as const;
+
+// Messages that mean only part of the audit ran. They are worth retrying, but
+// `pass-enoaudit` must not pass them: the rest of the audit did run, and
+// findings from it would be hidden.
+const PARTIAL_AUDIT_ERROR_MSG = {
+  npm: [],
+  yarn: [],
+  pnpm: [],
+  bun: [bunAuditor.BUN_SKIPPED_REGISTRY_WARNING],
 } as const;
 
 function getAuditor(
@@ -74,6 +90,11 @@ async function audit(
         PARTIAL_RETRY_ERROR_MSG[packageManager].some((retryErrorMessage) =>
           message.includes(retryErrorMessage),
         );
+      const isPartialAuditMessage =
+        typeof message === "string" &&
+        PARTIAL_AUDIT_ERROR_MSG[packageManager].some((partialErrorMessage) =>
+          message.includes(partialErrorMessage),
+        );
       const shouldRetry = attempt < maxRetryCount && isRetryableMessage;
       if (shouldRetry) {
         if (outputFormat === "text") {
@@ -81,7 +102,8 @@ async function audit(
         }
         return run(attempt + 1);
       }
-      const shouldPassWithoutAuditing = passENoAudit && isRetryableMessage;
+      const shouldPassWithoutAuditing =
+        passENoAudit && isRetryableMessage && !isPartialAuditMessage;
       if (shouldPassWithoutAuditing) {
         console.warn(
           yellow,
