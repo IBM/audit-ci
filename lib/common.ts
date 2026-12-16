@@ -1,8 +1,8 @@
 import { type SpawnOptionsWithoutStdio } from "node:child_process";
+import { Transform } from "node:stream";
 import { type GitHubAdvisoryId } from "audit-types";
 import { spawn } from "cross-spawn";
 import escapeStringRegexp from "escape-string-regexp";
-import eventStream from "event-stream";
 import * as JSONStream from "jsonstream-next";
 import { ReadlineTransform } from "readline-transform";
 import type Allowlist from "./allowlist.js";
@@ -193,9 +193,12 @@ export function runProgram(
       }),
     )
     .pipe(
-      eventStream.mapSync((data: string) => {
-        recentMessage = data;
-        return data;
+      new Transform({
+        objectMode: true,
+        transform(data: string, _encoding, callback) {
+          recentMessage = data;
+          callback(undefined, data);
+        },
       }),
     )
     .pipe(
@@ -205,45 +208,45 @@ export function runProgram(
       }),
     )
     .pipe(
-      eventStream.mapSync((data: unknown) => {
-        if (!data) {
-          return;
-        }
-        try {
-          // due to response without error
-          if (
-            hasMessage(data) &&
-            typeof data.message === "string" &&
-            data.message.includes("ENOTFOUND")
-          ) {
-            stderrListener(data.message);
-            stdoutDiagnostic = data.message;
-            return;
-          }
-          // TODO: There are no tests that cover this case, not sure when this happens.
-          if (hasStatusCode(data) && data.statusCode === 404) {
-            stderrListener(data.message);
-            if (typeof data.message === "string") {
-              stdoutDiagnostic = data.message;
+      new Transform({
+        objectMode: true,
+        transform(data: unknown, _encoding, callback) {
+          if (data) {
+            try {
+              // due to response without error
+              if (
+                hasMessage(data) &&
+                typeof data.message === "string" &&
+                data.message.includes("ENOTFOUND")
+              ) {
+                stderrListener(data.message);
+                stdoutDiagnostic = data.message;
+              } else if (hasStatusCode(data) && data.statusCode === 404) {
+                // TODO: There are no tests that cover this case, not sure when this happens.
+                stderrListener(data.message);
+                if (typeof data.message === "string") {
+                  stdoutDiagnostic = data.message;
+                }
+              } else {
+                stdoutListener(data);
+                // Count output only if it did not throw and is not a bare
+                // diagnostic message; a `Message`-only stream + non-zero exit is
+                // still an audit that did not produce a result.
+                if (!isDiagnosticMessage(data)) {
+                  sawAuditOutput = true;
+                }
+              }
+            } catch (error) {
+              recordListenerError(error);
+              try {
+                stderrListener(error);
+              } catch (listenerFailure) {
+                recordListenerError(listenerFailure);
+              }
             }
-            return;
           }
-
-          stdoutListener(data);
-          // Count output only if it did not throw and is not a bare
-          // diagnostic message; a `Message`-only stream + non-zero exit is
-          // still an audit that did not produce a result.
-          if (!isDiagnosticMessage(data)) {
-            sawAuditOutput = true;
-          }
-        } catch (error) {
-          recordListenerError(error);
-          try {
-            stderrListener(error);
-          } catch (listenerFailure) {
-            recordListenerError(listenerFailure);
-          }
-        }
+          callback();
+        },
       }),
     );
   return new Promise<void>((resolve, reject) => {

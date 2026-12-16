@@ -30,6 +30,74 @@ describe("runProgram", () => {
     expect(received).toEqual([{ ok: true }]);
   });
 
+  it("streams pretty-printed JSON split across stdout lines", async () => {
+    const received: unknown[] = [];
+    await runProgram(
+      process.execPath,
+      ["-e", "console.log(JSON.stringify({ advisories: { ok: true } }, null, 2))"],
+      { cwd: process.cwd() },
+      (data) => {
+        received.push(data);
+      },
+      () => {},
+    );
+    expect(received).toEqual([{ advisories: { ok: true } }]);
+  });
+
+  it("streams multiple JSON values from one line and a value without a trailing newline", async () => {
+    const received: unknown[] = [];
+    await runProgram(
+      process.execPath,
+      ["-e", `process.stdout.write('{"a":1}{"b":2}'); process.stdout.write('{"c":3}')`],
+      { cwd: process.cwd() },
+      (data) => {
+        received.push(data);
+      },
+      () => {},
+    );
+    expect(received).toEqual([{ a: 1 }, { b: 2 }, { c: 3 }]);
+  });
+
+  it("streams a large pretty-printed JSON document across stdout chunks", async () => {
+    const received: Array<{ advisories: Record<string, unknown> }> = [];
+    await runProgram(
+      process.execPath,
+      [
+        "-e",
+        `const advisories = Object.fromEntries(Array.from({ length: 2000 }, (_, i) => ["pkg-" + i, { i, text: "x".repeat(20) }])); console.log(JSON.stringify({ advisories }, null, 2));`,
+      ],
+      { cwd: process.cwd() },
+      (data) => {
+        received.push(data as { advisories: Record<string, unknown> });
+      },
+      () => {},
+    );
+    expect(Object.keys(received[0].advisories)).toHaveLength(2000);
+  });
+
+  it("ignores falsy parsed JSON values", async () => {
+    const received: unknown[] = [];
+    await runProgram(
+      process.execPath,
+      ["-e", "console.log('false')"],
+      { cwd: process.cwd() },
+      (data) => {
+        received.push(data);
+      },
+      () => {},
+    );
+    expect(received).toEqual([]);
+    await expect(
+      runProgram(
+        process.execPath,
+        ["-e", "console.log('false'); process.exitCode = 1"],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow("no audit output");
+  });
+
   it("routes ENOTFOUND responses to the stderr listener", async () => {
     const stderr: unknown[] = [];
     await runProgram(
