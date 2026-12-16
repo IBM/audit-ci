@@ -23,6 +23,7 @@ import {
   config,
   readYarnBerryAuditOutput,
   readYarnClassicAuditOutput,
+  summaryWithDefault,
   testDirectory,
 } from "./common.js";
 import reportNpmNone from "./npm-none/npm-output.json" with { type: "json" };
@@ -281,12 +282,14 @@ describe("bun auditor integration", () => {
     }
   });
 
-  it("throws when bun writes to stderr with otherwise valid output", async () => {
+  it("fails when bun skips packages from a scoped registry", async () => {
     const runProgramSpy = vi
       .spyOn(common, "runProgram")
-      .mockImplementation(async (_, __, ___, out, err) => {
-        err("warning: skipped packages from a scoped registry");
+      .mockImplementation(async (_, __, ___, out, ____, rawStderr) => {
         out({});
+        rawStderr?.(
+          "warn: https://registry.example.com did not answer the audit request (404); skipped @scope/pkg",
+        );
       });
     try {
       await expect(
@@ -297,7 +300,30 @@ describe("bun auditor integration", () => {
             low: true,
           }),
         ),
-      ).rejects.toThrow("Invocation of bun audit failed");
+      ).rejects.toThrow("did not answer the audit request");
+    } finally {
+      runProgramSpy.mockRestore();
+    }
+  });
+
+  it("ignores benign stderr, such as a lockfile migration notice", async () => {
+    const runProgramSpy = vi
+      .spyOn(common, "runProgram")
+      .mockImplementation(async (_, __, ___, out, ____, rawStderr) => {
+        out({});
+        rawStderr?.("[1.2ms] migrated lockfile from package-lock.json");
+      });
+    try {
+      await expect(
+        auditWithFullConfigBun(
+          mapAuditCiConfigToAuditCiFullConfig({
+            "package-manager": "bun",
+            directory: testDirectory("bun-severities"),
+            low: true,
+          }),
+          (summary) => summary,
+        ),
+      ).resolves.toEqual(summaryWithDefault());
     } finally {
       runProgramSpy.mockRestore();
     }

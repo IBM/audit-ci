@@ -113,6 +113,10 @@ bunx audit-ci@^8 --config ./audit-ci.jsonc
 through. Bun's audit report has no dependency paths, so a path allowlist match names the vulnerable
 module itself (for example `GHSA-pw2r-vq6v-hr8c|follow-redirects`), never a `>` chain.
 
+Bun skips packages from a scoped registry that cannot answer npm's advisory endpoint and still
+exits 0. `audit-ci` fails the audit when Bun reports `did not answer the audit request`;
+`pass-enoaudit` does not apply because the rest of the audit did run.
+
 ## Configuration
 
 ### Config file
@@ -426,7 +430,8 @@ the CLI from `process.argv` (it sets the exit code instead of throwing).
   control pass/fail. Use `report-type: summary` for counts only.
 - Bun's audit report has no dependency paths: path allowlists match the vulnerable module itself
   (e.g. `GHSA-pw2r-vq6v-hr8c|follow-redirects`), not `>` chains. When `bun.lock` and `yarn.lock`
-  both exist, auditing still uses Yarn unless `"package-manager": "bun"` is set.
+  both exist, auditing still uses Yarn unless `"package-manager": "bun"` is set. Packages from a
+  scoped registry that cannot answer the audit request fail the audit (see [Bun](#bun)).
 
 ## Migrating
 

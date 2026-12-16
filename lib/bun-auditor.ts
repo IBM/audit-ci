@@ -43,9 +43,12 @@ async function runBunAudit(config: AuditCiFullConfig): Promise<BunAuditReport> {
     Object.assign(stdoutBuffer, data);
   }
 
-  const stderrBuffer: unknown[] = [];
-  function errorListener(line: unknown) {
-    stderrBuffer.push(line);
+  // Bun does not emit the stdout diagnostics that runProgram's stderr
+  // listener carries; its package-skip warnings arrive on the child's raw
+  // stderr instead.
+  const rawStderrBuffer: string[] = [];
+  function rawStderrListener(chunk: string) {
+    rawStderrBuffer.push(chunk);
   }
 
   const cliArguments = ["audit", "--json"];
@@ -59,9 +62,12 @@ async function runBunAudit(config: AuditCiFullConfig): Promise<BunAuditReport> {
     cliArguments.push(...extraArguments);
   }
   const options = { cwd: directory };
-  await runProgram(bunExec, cliArguments, options, outListener, errorListener);
-  if (stderrBuffer.length > 0) {
-    throw new Error(`Invocation of bun audit failed:\n${stderrBuffer.join("\n")}`);
+  await runProgram(bunExec, cliArguments, options, outListener, () => {}, rawStderrListener);
+  const rawStderr = rawStderrBuffer.join("");
+  if (rawStderr.includes("did not answer the audit request")) {
+    // Bun omits the affected packages from the `--json` report and exits 0, so
+    // only this warning can stop a partial audit from silently passing.
+    throw new Error(`Invocation of bun audit failed:\n${rawStderr.trim()}`);
   }
   return stdoutBuffer;
 }

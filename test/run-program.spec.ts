@@ -316,4 +316,33 @@ describe("runProgram", () => {
       ),
     ).rejects.toThrow("heap out of memory");
   });
+
+  it("forwards raw stderr chunks to the raw stderr listener", async () => {
+    const rawStderr: string[] = [];
+    await runProgram(
+      process.execPath,
+      ["-e", "console.error('warn: skipped @scope/pkg'); console.log('{}')"],
+      {},
+      () => {},
+      () => {},
+      (chunk) => {
+        rawStderr.push(chunk);
+      },
+    );
+    expect(rawStderr.join("")).toContain("skipped @scope/pkg");
+  });
+
+  it("does not route raw stderr to the stderr listener", async () => {
+    const stderr: unknown[] = [];
+    await runProgram(
+      process.execPath,
+      ["-e", "console.error('warning noise'); console.log('{}')"],
+      {},
+      () => {},
+      (data) => {
+        stderr.push(data);
+      },
+    );
+    expect(stderr).toEqual([]);
+  });
 });

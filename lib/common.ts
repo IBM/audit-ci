@@ -151,6 +151,7 @@ export function runProgram(
   options: SpawnOptionsWithoutStdio,
   stdoutListener: (data: any) => void,
   stderrListener: (data: any) => void,
+  rawStderrListener?: (chunk: string) => void,
 ) {
   const transform = new ReadlineTransform({ skipEmpty: true });
   const proc = spawn(command, cliArguments, options);
@@ -179,6 +180,11 @@ export function runProgram(
   proc.stderr.setEncoding("utf8");
   proc.stderr.on("data", (chunk: string) => {
     stderrText.push(chunk);
+    // Some audit warnings (e.g. `bun audit` skipping packages from a scoped
+    // registry) only reach the child's raw stderr; the stderr listener above
+    // receives stdout diagnostics instead. Expose raw stderr to auditors that
+    // must fail closed on those warnings.
+    rawStderrListener?.(chunk);
   });
   proc.stdout
     .pipe(

@@ -1,0 +1,8 @@
+#!/usr/bin/env node
+/* eslint-disable */
+// Fake Bun that skips a package from a scoped registry: valid empty JSON on
+// stdout, the real warning on stderr, exit 0.
+console.log("{}");
+console.error(
+  "warn: https://registry.example.com did not answer the audit request (404); skipped @scope/pkg",
+);
