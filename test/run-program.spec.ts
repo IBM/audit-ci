@@ -98,6 +98,18 @@ describe("runProgram", () => {
     ).rejects.toThrow("no audit output");
   });
 
+  it("accepts empty stdout on a zero exit", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        ["-e", ""],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).resolves.toBeUndefined();
+  });
+
   it("routes ENOTFOUND responses to the stderr listener", async () => {
     const stderr: unknown[] = [];
     await runProgram(
@@ -158,6 +170,18 @@ describe("runProgram", () => {
         () => {},
       ),
     ).rejects.toThrow("{invalid");
+  });
+
+  it("rejects incomplete JSON at end of stdout", async () => {
+    await expect(
+      runProgram(
+        process.execPath,
+        ["-e", `process.stdout.write('{"a":1')`],
+        {},
+        () => {},
+        () => {},
+      ),
+    ).rejects.toThrow(/\{"a":1/);
   });
   it("rejects errors thrown by the stderr listener", async () => {
     await expect(

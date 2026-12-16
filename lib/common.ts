@@ -1,9 +1,9 @@
 import { type SpawnOptionsWithoutStdio } from "node:child_process";
 import { Transform } from "node:stream";
+import { JSONParser } from "@streamparser/json";
 import { type GitHubAdvisoryId } from "audit-types";
 import { spawn } from "cross-spawn";
 import escapeStringRegexp from "escape-string-regexp";
-import * as JSONStream from "jsonstream-next";
 import { ReadlineTransform } from "readline-transform";
 import type Allowlist from "./allowlist.js";
 import { blue, yellow } from "./colors.js";
@@ -145,6 +145,33 @@ function summarizeStderr(text: string): string {
     .trim();
 }
 
+function createJsonParserStream() {
+  const parser = new JSONParser({ separator: "", paths: ["$"] });
+  const stream = new Transform({
+    objectMode: true,
+    transform(data: string, _encoding, callback) {
+      try {
+        parser.write(data);
+        callback();
+      } catch (error) {
+        callback(error instanceof Error ? error : new Error(String(error)));
+      }
+    },
+    flush(callback) {
+      try {
+        parser.end();
+        callback();
+      } catch (error) {
+        callback(error instanceof Error ? error : new Error(String(error)));
+      }
+    },
+  });
+  parser.onValue = ({ value }) => {
+    stream.push(value);
+  };
+  return stream;
+}
+
 export function runProgram(
   command: string,
   cliArguments: readonly string[],
@@ -202,8 +229,7 @@ export function runProgram(
       }),
     )
     .pipe(
-      // @ts-expect-error -- JSONStream.parse() accepts (pattern: any) when it should accept (pattern?: any)
-      JSONStream.parse().on("error", () => {
+      createJsonParserStream().on("error", () => {
         errorMessage = recentMessage;
       }),
     )
