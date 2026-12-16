@@ -30,6 +30,20 @@ describe("runProgram", () => {
     expect(received).toEqual([{ ok: true }]);
   });
 
+  it("streams pretty-printed JSON split across stdout lines", async () => {
+    const received: unknown[] = [];
+    await runProgram(
+      process.execPath,
+      ["-e", "console.log(JSON.stringify({ advisories: { ok: true } }, null, 2))"],
+      { cwd: process.cwd() },
+      (data) => {
+        received.push(data);
+      },
+      () => {},
+    );
+    expect(received).toEqual([{ advisories: { ok: true } }]);
+  });
+
   it("routes ENOTFOUND responses to the stderr listener", async () => {
     const stderr: unknown[] = [];
     await runProgram(

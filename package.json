@@ -59,7 +59,6 @@
     "audit-types": "^0.7.0",
     "cross-spawn": "^8.0.0",
     "escape-string-regexp": "^5.0.0",
-    "event-stream": "4.0.1",
     "jju": "1.4.0",
     "jsonstream-next": "^3.0.0",
     "readline-transform": "2.0.1",
@@ -67,7 +66,6 @@
   },
   "devDependencies": {
     "@tsconfig/node22": "^22.0.8",
-    "@types/event-stream": "^4.0.6",
     "@types/jju": "^1.4.5",
     "@types/jsonstream-next": "^3.0.3",
     "@types/semver": "^7.8.0",
