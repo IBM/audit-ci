@@ -36,6 +36,19 @@ describe("isNSPRecordActive", () => {
   const now = new Date("November 15, 2022 11:00:00");
 
   it.each([
+    [0, -1, true],
+    [0, 0, false],
+    [0, 1, false],
+    ["1970-01-01T00:00:00.000Z", -1, true],
+    ["1970-01-01T00:00:00.000Z", 0, false],
+    ["1970-01-01T00:00:00.000Z", 1, false],
+  ] as const)("compares epoch expiry %s at %sms as active=%s", (expiry, timestamp, expected) => {
+    expect(isNSPRecordActive({ myid: { active: true, expiry } }, new Date(timestamp))).toBe(
+      expected,
+    );
+  });
+
+  it.each([
     [{}, true],
     [{ notes: "reviewed" }, true],
     [{ expiry: "2022-11-20T11:00:00Z" }, true],

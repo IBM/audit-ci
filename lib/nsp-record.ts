@@ -60,9 +60,9 @@ export function isNSPRecordActive(nspRecord: NSPRecord, now = new Date()): boole
     return false;
   }
 
-  if (content.expiry) {
+  if (content.expiry || content.expiry === 0) {
     const expiryDate = new Date(content.expiry);
-    if (expiryDate.getTime() > 0) {
+    if (!Number.isNaN(expiryDate.getTime())) {
       // Expiry is valid, check if we've passed it yet.
       return now.getTime() < expiryDate.getTime();
     }

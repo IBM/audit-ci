@@ -1,6 +1,8 @@
 import { type NPMAuditReportV2, type PNPMAuditReport } from "audit-types";
 import { describe, expect, it } from "vitest";
 import Allowlist from "../lib/allowlist.js";
+import { mapAuditCiConfigToAuditCiFullConfig } from "../lib/config.js";
+import { Allowlist as ExportedAllowlist } from "../lib/index.js";
 import Model from "../lib/model.js";
 import { summaryWithDefault } from "./common.js";
 
@@ -12,6 +14,43 @@ const layerName = (layer: number, side: number) => `l${layer}s${side}`;
 const layerNames = (layer: number) => [layerName(layer, 0), layerName(layer, 1)];
 
 describe("Model", () => {
+  it("reports a finding after a numeric epoch exception expires", () => {
+    const allowlist = [{ axios: { active: true, expiry: 0 } }];
+    const publicAllowlist = new ExportedAllowlist(allowlist);
+    const fullConfig = mapAuditCiConfigToAuditCiFullConfig({
+      "package-manager": "npm",
+      high: true,
+      allowlist,
+    });
+    const advisoryId = "GHSA-42xw-2xvc-qx8m";
+    const summary = new Model(fullConfig).load({
+      advisories: {
+        [advisoryId]: {
+          id: 1,
+          github_advisory_id: advisoryId,
+          module_name: "axios",
+          severity: "high",
+          url: `https://github.com/advisories/${advisoryId}`,
+          findings: [{ paths: ["axios"] }],
+        },
+      },
+    });
+
+    expect({
+      publicModules: publicAllowlist.modules,
+      configuredModules: fullConfig.allowlist.modules,
+      summary,
+    }).toEqual({
+      publicModules: [],
+      configuredModules: [],
+      summary: summaryWithDefault({
+        advisoriesFound: [advisoryId],
+        failedLevelsFound: ["high"],
+        advisoryPathsFound: [`${advisoryId}|axios`],
+      }),
+    });
+  });
+
   it.each([undefined, null])(
     "processes modern pnpm advisories with patched_versions=%s",
     (patchedVersions) => {
