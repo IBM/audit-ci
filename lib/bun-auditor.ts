@@ -28,6 +28,13 @@ interface BunAdvisory {
  */
 export type BunAuditReport = Record<string, BunAdvisory[]>;
 
+/**
+ * Bun prints a warning containing this phrase (with the registry status) to
+ * stderr when a scoped registry cannot answer the audit request, omits those
+ * packages from the `--json` report, and still exits 0.
+ */
+export const BUN_SKIPPED_REGISTRY_WARNING = "did not answer the audit request";
+
 async function runBunAudit(config: AuditCiFullConfig): Promise<BunAuditReport> {
   const {
     directory,
@@ -43,9 +50,19 @@ async function runBunAudit(config: AuditCiFullConfig): Promise<BunAuditReport> {
     Object.assign(stdoutBuffer, data);
   }
 
+  // `runProgram` routes stdout diagnostics (`ENOTFOUND` / `statusCode` 404
+  // JSON) to its stderr listener; any of them means the audit did not produce
+  // results.
   const stderrBuffer: unknown[] = [];
   function errorListener(line: unknown) {
     stderrBuffer.push(line);
+  }
+
+  // Raw stderr needs its own listener: Bun writes package-skip warnings there
+  // and still exits 0.
+  const rawStderrBuffer: string[] = [];
+  function rawStderrListener(chunk: string) {
+    rawStderrBuffer.push(chunk);
   }
 
   const cliArguments = ["audit", "--json"];
@@ -59,9 +76,15 @@ async function runBunAudit(config: AuditCiFullConfig): Promise<BunAuditReport> {
     cliArguments.push(...extraArguments);
   }
   const options = { cwd: directory };
-  await runProgram(bunExec, cliArguments, options, outListener, errorListener);
+  await runProgram(bunExec, cliArguments, options, outListener, errorListener, rawStderrListener);
   if (stderrBuffer.length > 0) {
     throw new Error(`Invocation of bun audit failed:\n${stderrBuffer.join("\n")}`);
+  }
+  const rawStderr = rawStderrBuffer.join("");
+  if (rawStderr.includes(BUN_SKIPPED_REGISTRY_WARNING)) {
+    // Bun omits the affected packages from the `--json` report and exits 0, so
+    // only this warning can stop a partial audit from silently passing.
+    throw new Error(`Invocation of bun audit failed:\n${rawStderr.trim()}`);
   }
   return stdoutBuffer;
 }
