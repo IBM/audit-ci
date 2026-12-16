@@ -7,13 +7,13 @@
   "allowlist": [
     {
       "GHSA-3g3m-2fjr-6pw4|ts-json-schema-generator>glob": {
-        "active": true, // This field is optional and defaults to true.
+        "active": false, // This field is optional and defaults to true.
         "expiry": "", // There's no need to set an expiry date because we are unaffected.
         "notes": "Transitive development-only dependency for TS JSON schema generation doesn't impact the security of this application in production or for developers.",
       },
       "GHSA-g3hv-75wg-m249|ts-json-schema-generator>glob>minimatch": {
-        "active": true, // This field is optional and defaults to true.
-        "expiry": "", // There's no need to set an expiry date because we are unaffected.
+        "active": false,
+        "expiry": "",
         "notes": "Transitive development-only dependency for TS JSON schema generation doesn't impact the security of this application in production or for developers.",
       },
     },

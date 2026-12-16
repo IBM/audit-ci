@@ -1,22 +1,32 @@
-lockfileVersion: 5.3
+lockfileVersion: '9.0'
 
-specifiers:
-  node-noop: 1.0.0
-  open: 0.0.5
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
 
-dependencies:
-  node-noop: 1.0.0
+importers:
 
-devDependencies:
-  open: 0.0.5
+  .:
+    dependencies:
+      node-noop:
+        specifier: 1.0.0
+        version: 1.0.0
+    devDependencies:
+      open:
+        specifier: 0.0.5
+        version: 0.0.5
 
 packages:
 
-  /node-noop/1.0.0:
+  node-noop@1.0.0:
     resolution: {integrity: sha1-R6Pn2Az/qmRYNkvSLthcqzMHvnk=}
-    dev: false
 
-  /open/0.0.5:
+  open@0.0.5:
     resolution: {integrity: sha1-QsPhjslUZra/DcQvOilFw/DK2Pw=}
     engines: {node: '>= 0.6.0'}
-    dev: true
+
+snapshots:
+
+  node-noop@1.0.0: {}
+
+  open@0.0.5: {}
