@@ -414,6 +414,18 @@ await npmAudit({
 Use `yarnAudit` / `pnpmAudit` / `bunAudit` for the other package managers, or `runAuditCi()` to run
 the CLI from `process.argv` (it sets the exit code instead of throwing).
 
+### Custom reporters
+
+`npmAudit`, `pnpmAudit`, and `bunAudit` accept a custom reporter callback; `yarnAudit` reporters
+currently receive only `(summary, config)`. See
+[`examples/table-reporter.mjs`](https://github.com/IBM/audit-ci/blob/main/examples/table-reporter.mjs)
+for a standalone example that renders npm 7+ audit results as a `yarn audit`-style table using
+[`cli-table3`](https://www.npmjs.com/package/cli-table3) (not a dependency of audit-ci).
+
+A custom reporter replaces the default pass/fail reporter, so it must still throw when
+`summary.failedLevelsFound` is non-empty. Note that audit-ci prints its built-in report before
+invoking the custom reporter.
+
 ## Limitations
 
 - Yarn Classic workspaces do not audit `devDependencies`. See
