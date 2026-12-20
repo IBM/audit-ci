@@ -41,7 +41,8 @@ jobs:
             throw new Error('Unexpected release package');
           }
           const major = Number(version.split('.')[0]);
-          const tag = version.includes('-') ? 'next' : major === 7 ? 'latest' : `v${major}-lts`;
+          // Maintenance releases must never move `latest` off the current major.
+          const tag = version.includes('-') ? 'next' : `v${major}-lts`;
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ndist-tag=${tag}\n`);
           NODE
       - run: npm pack --ignore-scripts
