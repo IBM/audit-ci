@@ -7,7 +7,7 @@ import {
 } from "./common.js";
 import type { AuditCiFullConfig } from "./config.js";
 import type { VulnerabilityLevels } from "./map-vulnerability.js";
-import type { DeepReadonly, DeepWriteable } from "./types.js";
+import type { DeepWriteable } from "./types.js";
 
 const SUPPORTED_SEVERITY_LEVELS = new Set([
   "critical",
@@ -15,11 +15,6 @@ const SUPPORTED_SEVERITY_LEVELS = new Set([
   "moderate",
   "low",
 ]);
-
-const prependPath = <N extends string, C extends string>(
-  newItem: N,
-  currentPath: C,
-): `${N}>${C}` => `${newItem}>${currentPath}`;
 
 const isVia = <T>(via: T | string): via is T => {
   return typeof via !== "string";
@@ -135,7 +130,11 @@ class Model {
       allowlistedPathsFoundSet.add(path);
     }
 
-    this.allowlistedPathsFound.push(...allowlistedPathsFoundSet);
+    // Loops, not `push(...spread)`: a spread overflows the call stack once an
+    // advisory has on the order of a hundred thousand paths.
+    for (const path of allowlistedPathsFoundSet) {
+      this.allowlistedPathsFound.push(path);
+    }
 
     const isAllowListed = falsy.length === 0;
     if (isAllowListed) {
@@ -143,7 +142,9 @@ class Model {
     }
 
     this.advisoriesFound.push(advisory);
-    this.advisoryPathsFound.push(...falsy);
+    for (const path of falsy) {
+      this.advisoryPathsFound.push(path);
+    }
   }
 
   load(
@@ -177,118 +178,128 @@ class Model {
 
     /** NPM 7+ */
     if ("vulnerabilities" in parsedOutput && parsedOutput.vulnerabilities) {
+      const vulnerabilities = parsedOutput.vulnerabilities;
       const advisoryMap = new Map<
         number,
         ProcessedAdvisory & {
           findingsSet: Set<string>;
         }
       >();
-      // First, let's deal with building a structure that's as close to NPM 6 as we can
-      // without dealing with the findings.
-      for (const vulnerability of Object.values<
-        PartialNPMAuditReportV2Audit["vulnerabilities"][GitHubAdvisoryId]
-      >(parsedOutput.vulnerabilities)) {
-        const { via: vias, isDirect } = vulnerability;
-        // https://github.com/microsoft/TypeScript/issues/33591
-        for (const via of vias as Array<string | NPMAuditReportV2.Via>) {
+
+      // Reverse dependency graph: a module -> the modules that depend on it.
+      // `effects` is the primary source, but npm does not always return it
+      // completely or in a stable order. `via` string entries describe the same
+      // dependency edge, so union both sources.
+      const dependentsByModule = new Map<string, Set<string>>();
+      const addDependent = (dependency: string, dependent: string) => {
+        // Ignore edges we cannot traverse; audit output is untrusted input.
+        if (
+          !Object.prototype.hasOwnProperty.call(vulnerabilities, dependency) ||
+          !Object.prototype.hasOwnProperty.call(vulnerabilities, dependent)
+        ) {
+          return;
+        }
+        let dependents = dependentsByModule.get(dependency);
+        if (!dependents) {
+          dependents = new Set();
+          dependentsByModule.set(dependency, dependents);
+        }
+        dependents.add(dependent);
+      };
+
+      for (const [moduleName, vulnerability] of Object.entries(
+        vulnerabilities,
+      )) {
+        for (const effect of vulnerability.effects) {
+          addDependent(moduleName, effect);
+        }
+        for (const via of vulnerability.via) {
+          if (isVia(via)) {
+            const { source, url, name, severity } = via;
+            if (!advisoryMap.has(source)) {
+              advisoryMap.set(source, {
+                id: source,
+                github_advisory_id: gitHubAdvisoryUrlToAdvisoryId(url),
+                module_name: name,
+                severity,
+                url,
+                findingsSet: new Set(),
+                findings: [],
+              });
+            }
+          } else {
+            addDependent(via, moduleName);
+          }
+        }
+      }
+
+      // Collect every dependency path from a top-level package down to `module`.
+      // Traversal is bounded by the current branch (not a global visited set) so
+      // diamonds such as request -> {request-promise-core, request-promise-native}
+      // produce both paths instead of truncating one based on traversal order.
+      const pathsTo = (module: string): string[] => {
+        const paths = new Set<string>();
+        const cutPaths = new Set<string>();
+        const walk = (
+          current: string,
+          chain: string[],
+          visited: ReadonlySet<string>,
+        ) => {
+          const dependents = dependentsByModule.get(current);
+          const next = [...(dependents ?? [])]
+            .filter((dependent) => !visited.has(dependent))
+            .sort((a, b) => a.localeCompare(b));
+          for (const dependent of next) {
+            walk(
+              dependent,
+              [...chain, dependent],
+              new Set([...visited, dependent]),
+            );
+          }
+          if (vulnerabilities[current].isDirect || !dependents?.size) {
+            // A direct dependency is a root even when other packages also
+            // depend on it; a module with no dependents is the top of the tree.
+            paths.add([...chain].reverse().join(">"));
+          } else if (next.length === 0) {
+            // The branch stopped at a module it already walked through, so it
+            // never reached the top. This is not a real path.
+            cutPaths.add([...chain].reverse().join(">"));
+          }
+        };
+        walk(module, [module], new Set([module]));
+        // An advisory with no path counts as allowlisted, so if a cycle hid
+        // every real top, report the cut paths rather than nothing.
+        return [...(paths.size > 0 ? paths : cutPaths)].sort((a, b) =>
+          a.localeCompare(b),
+        );
+      };
+
+      for (const [moduleName, vulnerability] of Object.entries(
+        vulnerabilities,
+      )) {
+        // Widen the union of `string[] | Via[]` so `isVia` can be used as a
+        // predicate.
+        const vias: (string | NPMAuditReportV2.Via)[] = vulnerability.via;
+        if (!vias.some((via) => isVia(via))) {
+          continue;
+        }
+        const paths = pathsTo(moduleName);
+        for (const via of vias) {
           if (!isVia(via)) {
             continue;
           }
-          const { source, url, name, severity } = via;
-          if (!advisoryMap.has(source)) {
-            advisoryMap.set(source, {
-              id: source,
-              github_advisory_id: gitHubAdvisoryUrlToAdvisoryId(url),
-              module_name: name,
-              severity: severity,
-              url: url,
-              // This will eventually be an array.
-              // However, to improve the performance of deduplication,
-              // start with a set.
-              findingsSet: new Set(isDirect ? [name] : []),
-              findings: [],
-            });
+          const advisory = advisoryMap.get(via.source);
+          if (!advisory) {
+            continue;
           }
-        }
-      }
-
-      // Now, all we have to deal with is develop the 'findings' property by traversing
-      // the audit tree.
-
-      const visitedModules = new Map<string, string[]>();
-
-      for (const vuln of Object.entries<
-        DeepReadonly<
-          PartialNPMAuditReportV2Audit["vulnerabilities"][GitHubAdvisoryId]
-        >
-      >(parsedOutput.vulnerabilities)) {
-        // Did this approach rather than destructuring within the forEach to type vulnerability
-        const moduleName = vuln[0];
-        const vulnerability = vuln[1];
-        const { via: vias, isDirect } = vulnerability;
-
-        if (vias.length === 0 || typeof vias[0] === "string") {
-          continue;
-        }
-
-        const visited = new Set<string>();
-
-        const recursiveMagic = (
-          cVuln: DeepReadonly<
-            PartialNPMAuditReportV2Audit["vulnerabilities"][GitHubAdvisoryId]
-          >,
-          dependencyPath: string,
-        ): string[] => {
-          const visitedModule = visitedModules.get(cVuln.name);
-          if (visitedModule) {
-            return visitedModule.map((name) => {
-              const resultWithExtraCarat = prependPath(name, dependencyPath);
-              return resultWithExtraCarat.slice(
-                0,
-                Math.max(0, resultWithExtraCarat.length - 1),
-              );
-            });
-          }
-
-          if (visited.has(cVuln.name)) {
-            // maybe undefined and filter?
-            return [dependencyPath];
-          }
-          visited.add(cVuln.name);
-          const newPath = prependPath(cVuln.name, dependencyPath);
-          if (cVuln.effects.length === 0) {
-            return [newPath.slice(0, Math.max(0, newPath.length - 1))];
-          }
-          const result = cVuln.effects.flatMap((effect) =>
-            recursiveMagic(parsedOutput.vulnerabilities[effect], newPath),
-          );
-          return result;
-        };
-
-        const result = recursiveMagic(vulnerability, "");
-        if (isDirect) {
-          result.push(moduleName);
-        }
-        const advisories = (
-          (vias as Array<string | NPMAuditReportV2.Via>).filter(
-            (via) => typeof via !== "string",
-          ) as NPMAuditReportV2.Via[]
-        )
-          .map((via) => via.source)
-          // Filter boolean makes the next line non-nullable.
-          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-          .map((id) => advisoryMap.get(id)!)
-          .filter(Boolean);
-        for (const advisory of advisories) {
-          for (const path of result) {
+          for (const path of paths) {
             advisory.findingsSet.add(path);
           }
         }
-        // Optimization to prevent extra traversals.
-        visitedModules.set(moduleName, result);
       }
+
       for (const [, advisory] of advisoryMap) {
-        advisory.findings = [{ paths: [...advisory.findingsSet] }];
+        advisory.findings = [{ paths: [...advisory.findingsSet].sort() }];
         // @ts-expect-error don't care about findingSet anymore
         delete advisory.findingsSet;
         this.process(advisory);
