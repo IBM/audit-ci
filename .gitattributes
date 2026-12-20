@@ -1,1 +1,3 @@
 test/yarn-*.cjs linguist-vendored
+# Fixture manifests use .tmpl so Dependabot skips them; they are test data, not Go templates.
+test/**/*.tmpl linguist-detectable=false
