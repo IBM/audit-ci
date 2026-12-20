@@ -543,4 +543,38 @@ describe("bun-auditor", () => {
     );
     expect(summary).to.eql(summaryWithDefault());
   });
+  it("prints only failing advisories in failures report mode", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      report(
+        reportBunSeverities,
+        config({
+          levels: { critical: true },
+          "report-type": "failures",
+          "output-format": "json",
+        }),
+        (_summary) => _summary,
+      );
+      expect(logSpy.mock.calls).toEqual([
+        [
+          JSON.stringify(
+            {
+              advisories: [
+                {
+                  id: "GHSA-xvch-5gv4-984h",
+                  url: "https://github.com/advisories/GHSA-xvch-5gv4-984h",
+                  paths: ["minimist"],
+                },
+              ],
+              failedLevelsFound: ["critical"],
+            },
+            undefined,
+            2,
+          ),
+        ],
+      ]);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
 });

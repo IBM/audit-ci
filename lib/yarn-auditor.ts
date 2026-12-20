@@ -1,6 +1,6 @@
 import type { YarnAudit, Yarn2And3AuditReport, YarnNpmAuditReport } from "audit-types";
 import { blue, red, yellow } from "./colors.js";
-import { type ReportConfig, reportAudit, runProgram } from "./common.js";
+import { printFailuresReport, type ReportConfig, reportAudit, runProgram } from "./common.js";
 import {
   mapAuditCiConfigToAuditCiFullConfig,
   type AuditCiConfig,
@@ -144,10 +144,14 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
       printHeader(`${yarnName} audit report summary:`);
       break;
     }
+    case "failures": {
+      // Printed after the model filters allowlisted and below-threshold findings.
+      break;
+    }
     default: {
       reportType satisfies never;
       throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary']\`.`,
+        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
       );
     }
   }
@@ -190,10 +194,14 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
           };
       break;
     }
+    case "failures": {
+      printAuditData = () => {};
+      break;
+    }
     default: {
       reportType satisfies never;
       throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary']\`.`,
+        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
       );
     }
   }
@@ -344,6 +352,9 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
     }
 
     const summary = model.getSummary((a) => a.github_advisory_id);
+    if (reportType === "failures") {
+      printFailuresReport(summary, outputFormat, yarnName, model.getFailingAdvisoryIds());
+    }
     return reporter(summary, config);
   }
   return { outListener, errorListener, finish };

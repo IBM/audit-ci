@@ -35,7 +35,7 @@ type ComplexConfig = {
   /** The format of the output of audit-ci */
   "output-format": "text" | "json";
   /** how the audit report is displayed. */
-  "report-type": "full" | "important" | "summary";
+  "report-type": ReportType;
   /** The number of attempts audit-ci calls an unavailable registry before failing */
   "retry-count": number;
   /** Pass if no audit is performed due to the registry returning ENOAUDIT */
@@ -71,6 +71,10 @@ type ComplexConfig = {
    */
   _bun?: string;
 };
+
+export type ReportType = "full" | "important" | "summary" | "failures";
+
+const REPORT_TYPES: readonly ReportType[] = ["important", "full", "summary", "failures"];
 
 export type AuditCiFullConfig = {
   [K in keyof ComplexConfig]: ComplexConfig[K];
@@ -305,7 +309,7 @@ export function mapAuditCiConfigToAuditCiFullConfig(config: AuditCiConfig): Audi
     "retry-count": config["retry-count"] ?? defaults["retry-count"],
     "report-type": oneOfValue(
       "report type",
-      ["important", "full", "summary"] as const,
+      REPORT_TYPES,
       config["report-type"] ?? defaults["report-type"],
     ),
     "package-manager": resolvedPackageManager,

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { YarnNpmAuditReport } from "audit-types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Allowlist from "../lib/allowlist.js";
+import { blue } from "../lib/colors.js";
 import type * as Common from "../lib/common.js";
 import { auditWithFullConfig, reportBerryTree } from "../lib/yarn-auditor.js";
 import {
@@ -577,6 +578,68 @@ describe("Yarn 4 report types", () => {
     expect(
       log.mock.calls.filter(([l]) => typeof l === "string" && l.includes('"vulnerabilities"')),
     ).toEqual([]);
+  });
+
+  it("prints only failing advisories for failures", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const summary = await audit({ "report-type": "failures" }, [advisory()]);
+    expect(summary.advisoriesFound).toEqual(["GHSA-3g3m-2fjr-6pw4"]);
+    expect(log.mock.calls).toEqual([
+      [blue, "Yarn Berry audit report failures:"],
+      [
+        JSON.stringify(
+          {
+            advisories: [
+              {
+                id: "GHSA-3g3m-2fjr-6pw4",
+                url: "https://github.com/advisories/GHSA-3g3m-2fjr-6pw4",
+                paths: ["glob"],
+              },
+            ],
+            failedLevelsFound: ["moderate"],
+          },
+          undefined,
+          2,
+        ),
+      ],
+    ]);
+  });
+
+  it("excludes info-severity advisories from the failures report", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const infoAdvisory = advisory({
+      Severity: "info",
+      URL: "https://github.com/advisories/GHSA-rvg8-pwq2-xj7q",
+    });
+    const summary = await audit({ "report-type": "failures", "output-format": "json" }, [
+      advisory(),
+      infoAdvisory,
+    ]);
+    // The summary keeps recording info advisories (pinned behavior), but the
+    // failures report must only contain advisories that actually failed.
+    expect(summary.advisoriesFound).toEqual(["GHSA-3g3m-2fjr-6pw4", "GHSA-rvg8-pwq2-xj7q"]);
+    expect(log).toHaveBeenCalledWith(
+      JSON.stringify(
+        {
+          advisories: [
+            {
+              id: "GHSA-3g3m-2fjr-6pw4",
+              url: "https://github.com/advisories/GHSA-3g3m-2fjr-6pw4",
+              paths: ["glob"],
+            },
+          ],
+          failedLevelsFound: ["moderate"],
+        },
+        undefined,
+        2,
+      ),
+    );
+
+    log.mockClear();
+    await audit({ "report-type": "failures", "output-format": "json" }, [infoAdvisory]);
+    expect(log).toHaveBeenCalledWith(
+      JSON.stringify({ advisories: [], failedLevelsFound: [] }, undefined, 2),
+    );
   });
 });
 

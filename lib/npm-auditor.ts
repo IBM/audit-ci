@@ -1,10 +1,11 @@
 import type { NPMAuditReportV1, NPMAuditReportV2 } from "audit-types";
 import { blue } from "./colors.js";
-import { reportAudit, type ReportConfig, runProgram } from "./common.js";
+import { printFailuresReport, reportAudit, type ReportConfig, runProgram } from "./common.js";
 import {
   type AuditCiConfig,
   type AuditCiFullConfig,
   mapAuditCiConfigToAuditCiFullConfig,
+  type ReportType,
 } from "./config.js";
 import Model, { type Summary } from "./model.js";
 
@@ -56,7 +57,7 @@ export function isV2Audit(
 function printReport(
   parsedOutput: NPMAuditReportV1.Audit | NPMAuditReportV2.Audit,
   levels: AuditCiFullConfig["levels"],
-  reportType: "full" | "important" | "summary",
+  reportType: ReportType,
   outputFormat: "text" | "json",
 ) {
   const printReportObject = (text: string, object: unknown) => {
@@ -111,10 +112,14 @@ function printReport(
       printReportObject("NPM audit report summary:", parsedOutput.metadata);
       break;
     }
+    case "failures": {
+      // Printed after the model filters allowlisted and below-threshold findings.
+      break;
+    }
     default: {
       reportType satisfies never;
       throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary']\`.`,
+        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
       );
     }
   }
@@ -133,6 +138,9 @@ export function report(
   printReport(parsedOutput, levels, reportType, outputFormat);
   const model = new Model(config);
   const summary = model.load(parsedOutput);
+  if (reportType === "failures") {
+    printFailuresReport(summary, outputFormat, "NPM", model.getFailingAdvisoryIds());
+  }
   return reporter(summary, config, parsedOutput);
 }
 

@@ -100,11 +100,13 @@ export interface Schema {
   "retry-count"?: number;
 
   /**
-   * Format for the audit report results.
+   * Format for the audit report results. `full` and `important` print the package manager's
+   * report, `summary` prints the package manager's metadata, and `failures` prints only the
+   * advisories that fail the audit after allowlist and severity filtering.
    *
    * @default "important"
    */
-  "report-type"?: "full" | "important" | "summary";
+  "report-type"?: "full" | "important" | "summary" | "failures";
 
   /**
    * Skip auditing devDependencies.

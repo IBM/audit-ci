@@ -1,6 +1,6 @@
 import { type NPMAuditReportV2 } from "audit-types";
 import semver from "semver";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import Allowlist from "../lib/allowlist.js";
 import { auditWithFullConfig, report } from "../lib/npm-auditor.js";
 import { config as baseConfig, summaryWithDefault, testDirectory } from "./common.js";
@@ -278,6 +278,58 @@ describe("npm7-auditor", () => {
         ],
       }),
     );
+  });
+  it("excludes allowlisted findings from the failures report", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      report(
+        reportNpmAllowlistedPath,
+        config({
+          directory: testDirectory("npm-allowlisted-path"),
+          levels: { moderate: true },
+          "report-type": "failures",
+          "output-format": "json",
+          allowlist: new Allowlist([
+            "*|github-build>axios",
+            "GHSA-42xw-2xvc-qx8m|axios",
+            "GHSA-42xw-2xvc-qx8m|github-build>*",
+            "GHSA-pw2r-vq6v-hr8c|axios>follow-redirects",
+            "GHSA-pw2r-vq6v-hr8c|github-build>axios>follow-redirects",
+          ]),
+        }),
+        (_summary) => _summary,
+      );
+      expect(logSpy.mock.calls).toEqual([
+        [
+          JSON.stringify(
+            {
+              advisories: [
+                {
+                  id: "GHSA-4w2v-q235-vp99",
+                  url: "https://github.com/advisories/GHSA-4w2v-q235-vp99",
+                  paths: ["axios"],
+                },
+                {
+                  id: "GHSA-74fj-2j2h-c42q",
+                  url: "https://github.com/advisories/GHSA-74fj-2j2h-c42q",
+                  paths: ["axios>follow-redirects", "github-build>axios>follow-redirects"],
+                },
+                {
+                  id: "GHSA-cph5-m8f7-6c5x",
+                  url: "https://github.com/advisories/GHSA-cph5-m8f7-6c5x",
+                  paths: ["axios"],
+                },
+              ],
+              failedLevelsFound: ["high"],
+            },
+            undefined,
+            2,
+          ),
+        ],
+      ]);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
   it("allowlist all vulnerabilities with an allowlisted path", () => {
     const summary = report(
