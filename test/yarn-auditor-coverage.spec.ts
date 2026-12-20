@@ -166,6 +166,43 @@ describe("yarn auditor reporting", () => {
       logSpy.mockRestore();
     }
   });
+
+  it("prints only failing advisories in failures report mode", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      reportClassic(
+        readYarnClassicAuditOutput("yarn-1-high"),
+        config({
+          directory: testDirectory("yarn-1-high"),
+          levels: { high: true },
+          "package-manager": "yarn",
+          "report-type": "failures",
+          "output-format": "json",
+        }),
+        (_summary) => _summary,
+      );
+      expect(logSpy.mock.calls).toEqual([
+        [
+          JSON.stringify(
+            {
+              advisories: [
+                {
+                  id: "GHSA-hrpp-h998-j3pp",
+                  url: "https://github.com/advisories/GHSA-hrpp-h998-j3pp",
+                  paths: ["qs"],
+                },
+              ],
+              failedLevelsFound: ["high"],
+            },
+            undefined,
+            2,
+          ),
+        ],
+      ]);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
 });
 
 describe("yarn auditor runtime", () => {

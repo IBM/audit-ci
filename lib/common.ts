@@ -24,8 +24,51 @@ export function partition<T>(a: T[], fun: (parameter: T) => boolean) {
 
 export type ReportConfig = Pick<
   AuditCiConfig,
-  "show-found" | "show-not-found" | "output-format"
+  "show-found" | "show-not-found" | "output-format" | "report-type"
 > & { allowlist: Allowlist };
+
+export interface FailuresReport {
+  advisories: { id: string; url: string; paths: string[] }[];
+  failedLevelsFound: Summary["failedLevelsFound"];
+}
+
+/** Build the audit-ci-filtered view of findings that fail the audit. */
+export function buildFailuresReport(summary: Summary): FailuresReport {
+  const pathsByAdvisory = new Map<string, string[]>();
+  for (const entry of summary.advisoryPathsFound) {
+    const separator = entry.indexOf("|");
+    if (separator === -1) {
+      continue;
+    }
+    const id = entry.slice(0, separator);
+    const path = entry.slice(separator + 1);
+    const paths = pathsByAdvisory.get(id);
+    if (paths) {
+      paths.push(path);
+    } else {
+      pathsByAdvisory.set(id, [path]);
+    }
+  }
+  return {
+    advisories: summary.advisoriesFound.map((id) => ({
+      id,
+      url: gitHubAdvisoryIdToUrl(id),
+      paths: pathsByAdvisory.get(id) ?? [],
+    })),
+    failedLevelsFound: summary.failedLevelsFound,
+  };
+}
+
+export function printFailuresReport(
+  summary: Summary,
+  outputFormat: "text" | "json",
+  reportLabel: string,
+) {
+  if (outputFormat === "text") {
+    console.log(blue, `${reportLabel} audit report failures:`);
+  }
+  console.log(JSON.stringify(buildFailuresReport(summary), undefined, 2));
+}
 
 export function reportAudit(summary: Summary, config: ReportConfig) {
   const {
@@ -33,6 +76,7 @@ export function reportAudit(summary: Summary, config: ReportConfig) {
     "show-not-found": showNotFound,
     "show-found": showFound,
     "output-format": outputFormat,
+    "report-type": reportType,
   } = config;
   const {
     allowlistedModulesFound,
@@ -89,7 +133,7 @@ export function reportAudit(summary: Summary, config: ReportConfig) {
       }
     }
 
-    if (advisoryPathsFound.length > 0) {
+    if (reportType !== "failures" && advisoryPathsFound.length > 0) {
       const found = advisoryPathsFound.join("\n");
       console.warn(yellow, `Found vulnerable advisory paths:`);
       console.log(found);

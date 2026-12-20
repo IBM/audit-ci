@@ -86,6 +86,13 @@ describe("programmatic configuration", () => {
     expect(config._bun).toBe("/custom/bun");
     expect(config["extra-args"]).toEqual(["\\--flag", "--foo"]);
   });
+  it("accepts the failures report type", () => {
+    const config = mapAuditCiConfigToAuditCiFullConfig({
+      "package-manager": "npm",
+      "report-type": "failures",
+    });
+    expect(config["report-type"]).toBe("failures");
+  });
   it("applies defaults", () => {
     const config = mapAuditCiConfigToAuditCiFullConfig({ "package-manager": "npm" });
     expect(config.levels).toEqual({ low: false, moderate: false, high: false, critical: false });

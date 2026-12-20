@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import type { YarnNpmAuditReport } from "audit-types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Allowlist from "../lib/allowlist.js";
+import { blue } from "../lib/colors.js";
 import type * as Common from "../lib/common.js";
 import { auditWithFullConfig, reportBerryTree } from "../lib/yarn-auditor.js";
 import {
@@ -577,6 +578,31 @@ describe("Yarn 4 report types", () => {
     expect(
       log.mock.calls.filter(([l]) => typeof l === "string" && l.includes('"vulnerabilities"')),
     ).toEqual([]);
+  });
+
+  it("prints only failing advisories for failures", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const summary = await audit({ "report-type": "failures" }, [advisory()]);
+    expect(summary.advisoriesFound).toEqual(["GHSA-3g3m-2fjr-6pw4"]);
+    expect(log.mock.calls).toEqual([
+      [blue, "Yarn Berry audit report failures:"],
+      [
+        JSON.stringify(
+          {
+            advisories: [
+              {
+                id: "GHSA-3g3m-2fjr-6pw4",
+                url: "https://github.com/advisories/GHSA-3g3m-2fjr-6pw4",
+                paths: ["glob"],
+              },
+            ],
+            failedLevelsFound: ["moderate"],
+          },
+          undefined,
+          2,
+        ),
+      ],
+    ]);
   });
 });
 

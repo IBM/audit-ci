@@ -1,6 +1,7 @@
 import { blue } from "./colors.js";
 import {
   gitHubAdvisoryUrlToAdvisoryKey,
+  printFailuresReport,
   type ReportConfig,
   reportAudit,
   runProgram,
@@ -9,6 +10,7 @@ import {
   type AuditCiConfig,
   type AuditCiFullConfig,
   mapAuditCiConfigToAuditCiFullConfig,
+  type ReportType,
 } from "./config.js";
 import Model, { type Summary } from "./model.js";
 
@@ -136,7 +138,7 @@ function metadata(parsedOutput: BunAuditReport) {
 function printReport(
   parsedOutput: BunAuditReport,
   levels: AuditCiFullConfig["levels"],
-  reportType: "full" | "important" | "summary",
+  reportType: ReportType,
   outputFormat: "text" | "json",
 ) {
   const printReportObject = (text: string, object: unknown) => {
@@ -170,10 +172,14 @@ function printReport(
       printReportObject("Bun audit report summary:", metadata(parsedOutput));
       break;
     }
+    case "failures": {
+      // Printed after the model filters allowlisted and below-threshold findings.
+      break;
+    }
     default: {
       reportType satisfies never;
       throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary']\`.`,
+        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
       );
     }
   }
@@ -188,6 +194,9 @@ export function report(
   printReport(parsedOutput, levels, reportType, outputFormat);
   const model = new Model(config);
   const summary = model.load(toAdvisories(parsedOutput));
+  if (reportType === "failures") {
+    printFailuresReport(summary, outputFormat, "Bun");
+  }
   return reporter(summary, config, parsedOutput);
 }
 

@@ -1,6 +1,7 @@
 import { type NPMAuditReportV1 } from "audit-types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import Allowlist from "../lib/allowlist.js";
+import { blue } from "../lib/colors.js";
 import { auditWithFullConfig, report } from "../lib/npm-auditor.js";
 import { config as baseConfig, summaryWithDefault, testDirectory } from "./common.js";
 import untypedReportNpmAllowlistedPath from "./npm-allowlisted-path/npm-output.json" with { type: "json" };
@@ -415,6 +416,42 @@ describe("npm-auditor", () => {
         (_summary) => _summary,
       ),
     ).toThrow("Invalid report type");
+  });
+  it("prints only failing advisories in failures report mode", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      report(
+        reportNpmCritical,
+        config({
+          directory: testDirectory("npm-critical"),
+          levels: { critical: true },
+          "report-type": "failures",
+          "output-format": "text",
+        }),
+        (_summary) => _summary,
+      );
+      expect(logSpy.mock.calls).toEqual([
+        [blue, "NPM audit report failures:"],
+        [
+          JSON.stringify(
+            {
+              advisories: [
+                {
+                  id: "GHSA-28xh-wpgr-7fm8",
+                  url: "https://github.com/advisories/GHSA-28xh-wpgr-7fm8",
+                  paths: ["open"],
+                },
+              ],
+              failedLevelsFound: ["critical"],
+            },
+            undefined,
+            2,
+          ),
+        ],
+      ]);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
   // it("fails errors with code ENOAUDIT on a valid site with no audit", (done) => {
   //   audit(

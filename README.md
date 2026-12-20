@@ -136,7 +136,7 @@ exits 0. `audit-ci` fails the audit when Bun reports `did not answer the audit r
   "allowlist": ["GHSA-42xw-2xvc-qx8m", "axios", "*|vite>*"],
 
   "package-manager": "auto", // "auto" | "npm" | "yarn" | "pnpm" | "bun"
-  "report-type": "important", // "important" | "summary" | "full"
+  "report-type": "important", // "important" | "summary" | "full" | "failures"
   "output-format": "text", // "text" | "json"
   "pass-enoaudit": false,
   "show-found": true,
@@ -359,6 +359,42 @@ pnpm dlx audit-ci@^8 --config ./audit-ci.jsonc
 npx audit-ci@^8 --config ./audit-ci.jsonc
 ```
 
+### Show only the findings that fail the audit
+
+`report-type: "failures"` prints audit-ci's filtered result instead of the package manager's raw
+report: only advisories that fail after the allowlist and severity thresholds are applied, with
+their advisory URLs and dependency paths. Allowlisted advisories and lower-severity advisories the
+package manager rolls up into a higher-severity entry are excluded, so the printed report matches
+the audit result. `important` and `full` remain the options for the package manager's own report,
+and `summary` shows counts only.
+
+```jsonc
+{
+  "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
+  "moderate": true,
+  "report-type": "failures",
+}
+```
+
+```sh
+npx audit-ci@^8 --config ./audit-ci.jsonc
+```
+
+With `"output-format": "json"`, it prints:
+
+```json
+{
+  "advisories": [
+    {
+      "id": "GHSA-42xw-2xvc-qx8m",
+      "url": "https://github.com/advisories/GHSA-42xw-2xvc-qx8m",
+      "paths": ["example4", "example6>example4"]
+    }
+  ],
+  "failedLevelsFound": ["moderate"]
+}
+```
+
 ### Pass extra arguments to Yarn Berry (Yarn >=3.3.0)
 
 ```jsonc
@@ -439,7 +475,8 @@ invoking the custom reporter.
 - `report-type: important` and `report-type: full` print the package manager's own report.
   Allowlisted advisories, and lower-severity advisories the package manager rolls up into a
   higher-severity parent, can still appear there; the allowlist and severity thresholds only
-  control pass/fail. Use `report-type: summary` for counts only.
+  control pass/fail. Use `report-type: failures` to print only the advisories that fail the audit
+  (filtered by audit-ci, with advisory URLs and paths), or `report-type: summary` for counts only.
 - Bun's audit report has no dependency paths: path allowlists match the vulnerable module itself
   (e.g. `GHSA-pw2r-vq6v-hr8c|follow-redirects`), not `>` chains. When `bun.lock` and `yarn.lock`
   both exist, auditing still uses Yarn unless `"package-manager": "bun"` is set. Packages from a
@@ -465,7 +502,7 @@ config file; keys match the old option names:
 | `-o` / `--output-format`            | `"output-format": "text" \| "json"`                               |
 | `-r` / `--report`                   | `"report-type": "full"`                                           |
 | `-s` / `--summary`                  | `"report-type": "summary"`                                        |
-| `--report-type`                     | `"report-type": "important" \| "summary" \| "full"`               |
+| `--report-type`                     | `"report-type": "important" \| "summary" \| "full" \| "failures"` |
 | `--show-found` / `--show-not-found` | `"show-found": true` / `"show-not-found": true`                   |
 | `--registry`                        | `"registry": "https://registry.example.com"`                      |
 | `--retry-count`                     | `"retry-count": 5`                                                |

@@ -1,5 +1,5 @@
 import type { PNPMAuditReport } from "audit-types";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import Allowlist from "../lib/allowlist.js";
 import { report } from "../lib/pnpm-auditor.js";
 import { config as baseConfig, summaryWithDefault, testDirectory } from "./common.js";
@@ -353,6 +353,40 @@ describe("pnpm-auditor", () => {
       (_summary) => _summary,
     );
     expect(summary).to.eql(summaryWithDefault());
+  });
+  it("prints only failing advisories in failures report mode", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      report(
+        reportPnpmCritical,
+        config({
+          levels: { critical: true },
+          "report-type": "failures",
+          "output-format": "json",
+        }),
+        (_summary) => _summary,
+      );
+      expect(logSpy.mock.calls).toEqual([
+        [
+          JSON.stringify(
+            {
+              advisories: [
+                {
+                  id: "GHSA-28xh-wpgr-7fm8",
+                  url: "https://github.com/advisories/GHSA-28xh-wpgr-7fm8",
+                  paths: ["open"],
+                },
+              ],
+              failedLevelsFound: ["critical"],
+            },
+            undefined,
+            2,
+          ),
+        ],
+      ]);
+    } finally {
+      logSpy.mockRestore();
+    }
   });
   // it("fails errors with code ENOAUDIT on a valid site with no audit", (done) => {
   //   audit(
