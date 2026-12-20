@@ -1,5 +1,5 @@
-import { execSync } from "node:child_process";
 import type { PNPMAuditReport } from "audit-types";
+import { spawnSync } from "cross-spawn";
 import * as semver from "semver";
 import { blue, yellow } from "./colors.js";
 import { type ReportConfig, reportAudit, runProgram } from "./common.js";
@@ -35,7 +35,7 @@ async function runPnpmAudit(config: AuditCiFullConfig): Promise<PNPMAuditReport.
 
   const cliArguments = ["audit", "--json"];
   if (registry) {
-    const pnpmVersion = getPnpmVersion(directory);
+    const pnpmVersion = getPnpmVersion(pnpmExec, directory);
 
     if (pnpmAuditSupportsRegistry(pnpmVersion)) {
       cliArguments.push("--registry", registry);
@@ -151,6 +151,13 @@ function pnpmAuditSupportsRegistry(pnpmVersion: string | semver.SemVer): boolean
   return semver.gte(pnpmVersion, MINIMUM_PNPM_AUDIT_REGISTRY_VERSION);
 }
 
-function getPnpmVersion(cwd?: string): string {
-  return execSync("pnpm -v", { cwd }).toString().replace("\n", "");
+function getPnpmVersion(pnpmExec: string, cwd?: string): string {
+  const result = spawnSync(pnpmExec, ["-v"], { cwd, encoding: "utf8" });
+  if (result.error) {
+    throw result.error;
+  }
+  if (result.status !== 0) {
+    throw new Error(`PNPM version lookup failed: ${result.stderr}`);
+  }
+  return result.stdout.trim();
 }
