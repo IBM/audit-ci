@@ -146,7 +146,12 @@ export function runProgram(
   const proc = spawn(command, arguments_, options);
   let recentMessage: string;
   let errorMessage: string;
+  const stderrText: string[] = [];
   proc.stdout.setEncoding("utf8");
+  proc.stderr.setEncoding("utf8");
+  proc.stderr.on("data", (chunk: string) => {
+    stderrText.push(chunk);
+  });
   proc.stdout
     .pipe(
       transform.on("error", (error: unknown) => {
@@ -197,12 +202,38 @@ export function runProgram(
       if (errorMessage) {
         return reject(new Error(errorMessage));
       }
+      // A heap-exhausted package manager (Node's `<--- Last few GCs --->` /
+      // `FATAL ERROR: ... heap out of memory`) may die after streaming
+      // parseable audit lines; an out-of-memory audit is incomplete and must
+      // never pass.
+      const fullStderr = stderrText.join("");
+      if (/last few gcs|heap out of memory/i.test(fullStderr)) {
+        return reject(
+          new Error(
+            summarizeStderr(fullStderr) ||
+              "The audit process exhausted its heap before completing the audit.",
+          ),
+        );
+      }
       return resolve();
     });
     proc.on("error", (error) =>
       reject(errorMessage ? new Error(errorMessage) : error),
     );
   });
+}
+
+/**
+ * Node's fatal-error output can include a code frame whose single line is a
+ * whole minified bundle (tens of KB). Keep the useful error text and drop
+ * pathologically long lines so a failure stays readable.
+ */
+function summarizeStderr(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => line.length <= 2000)
+    .join("\n")
+    .trim();
 }
 
 function wildcardToRegex(stringWithWildcard: string) {
