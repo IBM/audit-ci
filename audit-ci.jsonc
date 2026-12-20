@@ -11,6 +11,13 @@
         "expiry": "", // There's no need to set an expiry date because we are unaffected.
         "notes": "Transitive development-only dependency for linting doesn't impact the security of this application in production or for developers."
       }
+    },
+    {
+      "GHSA-c6wh-w8c3-cv3g|eslint>file-entry-cache>flat-cache>rimraf>glob": {
+        "active": true,
+        "expiry": "", // There's no need to set an expiry date because we are unaffected.
+        "notes": "Transitive development-only dependency for linting doesn't impact the security of this application in production or for developers. The advisory is fixed only in glob 14.0.6, which is API-incompatible with rimraf 3 as used by eslint 8."
+      }
     }
   ]
 }
