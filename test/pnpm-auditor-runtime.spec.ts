@@ -1,5 +1,5 @@
-import { execSync } from "node:child_process";
 import type { PNPMAuditReport } from "audit-types";
+import * as crossSpawn from "cross-spawn";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { yellow } from "../lib/colors.js";
 import * as common from "../lib/common.js";
@@ -9,11 +9,20 @@ import untypedReportPnpmNone from "./pnpm-none/pnpm-output.json" with { type: "j
 
 const reportPnpmNone = untypedReportPnpmNone as PNPMAuditReport.Audit;
 
-vi.mock("node:child_process", () => ({ execSync: vi.fn() }));
+vi.mock("cross-spawn", async (importOriginal) => ({
+  ...(await importOriginal<typeof crossSpawn>()),
+  spawnSync: vi.fn(),
+}));
 vi.mock("../lib/common.js", async (importOriginal) => ({
   ...(await importOriginal<typeof common>()),
   runProgram: vi.fn(),
 }));
+
+function versionCommandResult(overrides: Partial<ReturnType<typeof crossSpawn.spawnSync>> = {}) {
+  return { status: 0, stdout: "", stderr: "", ...overrides } as ReturnType<
+    typeof crossSpawn.spawnSync
+  >;
+}
 
 function config(additions: Omit<Parameters<typeof baseConfig>[0], "package-manager">) {
   return baseConfig({ ...additions, "package-manager": "pnpm" });
@@ -22,7 +31,7 @@ function config(additions: Omit<Parameters<typeof baseConfig>[0], "package-manag
 describe("pnpm auditor runtime", () => {
   beforeEach(() => {
     vi.mocked(common.runProgram).mockReset();
-    vi.mocked(execSync).mockReturnValue(Buffer.from("10.0.0\n"));
+    vi.mocked(crossSpawn.spawnSync).mockReturnValue(versionCommandResult({ stdout: "10.0.0\n" }));
   });
 
   it("passes registry, skip-dev, and extra arguments to pnpm", async () => {
@@ -43,6 +52,11 @@ describe("pnpm auditor runtime", () => {
       (result) => result,
     );
     expect(summary).toEqual(summaryWithDefault());
+    // Version lookup uses the configured executable, not `pnpm` from $PATH.
+    expect(crossSpawn.spawnSync).toHaveBeenCalledWith("/custom/pnpm", ["-v"], {
+      cwd: testDirectory("pnpm-none"),
+      encoding: "utf8",
+    });
     expect(common.runProgram).toHaveBeenCalledWith(
       "/custom/pnpm",
       ["audit", "--json", "--registry", "https://registry.example.com", "--prod", "--foo"],
@@ -53,7 +67,7 @@ describe("pnpm auditor runtime", () => {
   });
 
   it("warns and omits the registry flag on old pnpm versions", async () => {
-    vi.mocked(execSync).mockReturnValue(Buffer.from("5.3.0\n"));
+    vi.mocked(crossSpawn.spawnSync).mockReturnValue(versionCommandResult({ stdout: "5.3.0\n" }));
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.mocked(common.runProgram).mockImplementation(async (_command, _arguments, _options, out) => {
       out(reportPnpmNone);
@@ -77,6 +91,25 @@ describe("pnpm auditor runtime", () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  it("surfaces version lookup failures", async () => {
+    const registryConfig = config({
+      directory: testDirectory("pnpm-none"),
+      registry: "https://registry.example.com",
+    });
+
+    vi.mocked(crossSpawn.spawnSync).mockReturnValue(
+      versionCommandResult({ error: new Error("spawn pnpm ENOENT"), status: null }),
+    );
+    await expect(auditWithFullConfig(registryConfig)).rejects.toThrow("spawn pnpm ENOENT");
+
+    vi.mocked(crossSpawn.spawnSync).mockReturnValue(
+      versionCommandResult({ status: 1, stderr: "boom" }),
+    );
+    await expect(auditWithFullConfig(registryConfig)).rejects.toThrow(
+      "PNPM version lookup failed: boom",
+    );
   });
 
   it("fails when pnpm writes an error to stderr", async () => {
