@@ -248,7 +248,6 @@ export function runProgram(
                 stderrListener(data.message);
                 stdoutDiagnostic = data.message;
               } else if (hasStatusCode(data) && data.statusCode === 404) {
-                // TODO: There are no tests that cover this case, not sure when this happens.
                 stderrListener(data.message);
                 if (typeof data.message === "string") {
                   stdoutDiagnostic = data.message;
