@@ -33,7 +33,10 @@ export interface FailuresReport {
 }
 
 /** Build the audit-ci-filtered view of findings that fail the audit. */
-export function buildFailuresReport(summary: Summary): FailuresReport {
+export function buildFailuresReport(
+  summary: Summary,
+  failingAdvisoryIds: ReadonlySet<string>,
+): FailuresReport {
   const pathsByAdvisory = new Map<string, string[]>();
   for (const entry of summary.advisoryPathsFound) {
     const separator = entry.indexOf("|");
@@ -50,11 +53,13 @@ export function buildFailuresReport(summary: Summary): FailuresReport {
     }
   }
   return {
-    advisories: summary.advisoriesFound.map((id) => ({
-      id,
-      url: gitHubAdvisoryIdToUrl(id),
-      paths: pathsByAdvisory.get(id) ?? [],
-    })),
+    advisories: summary.advisoriesFound
+      .filter((id) => failingAdvisoryIds.has(id))
+      .map((id) => ({
+        id,
+        url: gitHubAdvisoryIdToUrl(id),
+        paths: pathsByAdvisory.get(id) ?? [],
+      })),
     failedLevelsFound: summary.failedLevelsFound,
   };
 }
@@ -63,11 +68,12 @@ export function printFailuresReport(
   summary: Summary,
   outputFormat: "text" | "json",
   reportLabel: string,
+  failingAdvisoryIds: ReadonlySet<string>,
 ) {
   if (outputFormat === "text") {
     console.log(blue, `${reportLabel} audit report failures:`);
   }
-  console.log(JSON.stringify(buildFailuresReport(summary), undefined, 2));
+  console.log(JSON.stringify(buildFailuresReport(summary, failingAdvisoryIds), undefined, 2));
 }
 
 export function reportAudit(summary: Summary, config: ReportConfig) {

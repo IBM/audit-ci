@@ -127,7 +127,7 @@ export function report(
   const model = new Model(config);
   const summary = model.load(parsedOutput);
   if (reportType === "failures") {
-    printFailuresReport(summary, outputFormat, "PNPM");
+    printFailuresReport(summary, outputFormat, "PNPM", model.getFailingAdvisoryIds());
   }
   return reporter(summary, config, parsedOutput);
 }

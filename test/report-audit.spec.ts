@@ -149,7 +149,7 @@ describe("reportAudit", () => {
 });
 
 describe("failures report", () => {
-  it("groups failing paths by advisory and ignores malformed path entries", () => {
+  it("groups failing paths by advisory and ignores non-failing and malformed entries", () => {
     expect(
       buildFailuresReport(
         summary({
@@ -159,6 +159,7 @@ describe("failures report", () => {
             "GHSA-74fj-2j2h-c42q",
             "GHSA-cph5-m8f7-6c5x",
             "GHSA-none-none-none",
+            "GHSA-info-info-info",
           ],
           advisoryPathsFound: [
             "GHSA-4w2v-q235-vp99|axios",
@@ -166,9 +167,16 @@ describe("failures report", () => {
             "GHSA-74fj-2j2h-c42q|github-build>axios>follow-redirects",
             "GHSA-cph5-m8f7-6c5x|axios",
             "GHSA-cph5-m8f7-6c5x|github-build>axios",
+            "GHSA-info-info-info|axios",
             "not-an-advisory-path",
           ],
         }),
+        new Set([
+          "GHSA-4w2v-q235-vp99",
+          "GHSA-74fj-2j2h-c42q",
+          "GHSA-cph5-m8f7-6c5x",
+          "GHSA-none-none-none",
+        ]),
       ),
     ).toEqual({
       advisories: [
@@ -218,12 +226,13 @@ describe("failures report", () => {
       undefined,
       2,
     );
+    const failingIds = new Set(["GHSA-rvg8-pwq2-xj7q"]);
     try {
-      printFailuresReport(failed, "text", "NPM");
+      printFailuresReport(failed, "text", "NPM", failingIds);
       expect(logSpy.mock.calls).toEqual([[blue, "NPM audit report failures:"], [expected]]);
 
       logSpy.mockClear();
-      printFailuresReport(failed, "json", "Yarn Berry");
+      printFailuresReport(failed, "json", "Yarn Berry", failingIds);
       expect(logSpy.mock.calls).toEqual([[expected]]);
     } finally {
       logSpy.mockRestore();

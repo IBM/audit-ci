@@ -604,6 +604,43 @@ describe("Yarn 4 report types", () => {
       ],
     ]);
   });
+
+  it("excludes info-severity advisories from the failures report", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const infoAdvisory = advisory({
+      Severity: "info",
+      URL: "https://github.com/advisories/GHSA-rvg8-pwq2-xj7q",
+    });
+    const summary = await audit({ "report-type": "failures", "output-format": "json" }, [
+      advisory(),
+      infoAdvisory,
+    ]);
+    // The summary keeps recording info advisories (pinned behavior), but the
+    // failures report must only contain advisories that actually failed.
+    expect(summary.advisoriesFound).toEqual(["GHSA-3g3m-2fjr-6pw4", "GHSA-rvg8-pwq2-xj7q"]);
+    expect(log).toHaveBeenCalledWith(
+      JSON.stringify(
+        {
+          advisories: [
+            {
+              id: "GHSA-3g3m-2fjr-6pw4",
+              url: "https://github.com/advisories/GHSA-3g3m-2fjr-6pw4",
+              paths: ["glob"],
+            },
+          ],
+          failedLevelsFound: ["moderate"],
+        },
+        undefined,
+        2,
+      ),
+    );
+
+    log.mockClear();
+    await audit({ "report-type": "failures", "output-format": "json" }, [infoAdvisory]);
+    expect(log).toHaveBeenCalledWith(
+      JSON.stringify({ advisories: [], failedLevelsFound: [] }, undefined, 2),
+    );
+  });
 });
 
 async function captureArgs(options: AuditOptions) {

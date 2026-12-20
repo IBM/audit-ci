@@ -195,7 +195,7 @@ export function report(
   const model = new Model(config);
   const summary = model.load(toAdvisories(parsedOutput));
   if (reportType === "failures") {
-    printFailuresReport(summary, outputFormat, "Bun");
+    printFailuresReport(summary, outputFormat, "Bun", model.getFailingAdvisoryIds());
   }
   return reporter(summary, config, parsedOutput);
 }

@@ -353,7 +353,7 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
 
     const summary = model.getSummary((a) => a.github_advisory_id);
     if (reportType === "failures") {
-      printFailuresReport(summary, outputFormat, yarnName);
+      printFailuresReport(summary, outputFormat, yarnName, model.getFailingAdvisoryIds());
     }
     return reporter(summary, config);
   }

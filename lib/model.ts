@@ -339,6 +339,15 @@ class Model {
     };
     return summary;
   }
+
+  /** Advisory ids that contributed to failing the audit (`info` never fails). */
+  getFailingAdvisoryIds(): ReadonlySet<string> {
+    return new Set(
+      this.advisoriesFound
+        .filter((advisory) => advisory.severity !== "info")
+        .map((advisory) => advisory.github_advisory_id),
+    );
+  }
 }
 
 export default Model;
