@@ -168,6 +168,16 @@ export async function auditWithFullConfig(
       } else {
         printAuditData(line);
 
+        if ("children" in line) {
+          // Yarn 4.0.1+ emits one advisory tree entry per finding
+          // (`{ value, children }`) instead of the Yarn 2/3 aggregated
+          // `advisories` map. audit-ci 7 cannot verify these entries, so fail
+          // closed instead of silently passing a vulnerable audit.
+          throw new Error(
+            "Yarn 4 audit output is not supported by audit-ci 7. Upgrade to audit-ci 8.",
+          );
+        }
+
         if ("advisories" in line) {
           for (const advisory of Object.values<Yarn2And3AuditReport.Advisory>(
             line.advisories,
@@ -223,6 +233,13 @@ export async function auditWithFullConfig(
     arguments_.push(...extraArguments);
   }
   await runProgram(yarnExec, arguments_, options, outListener, errorListener);
+  // Listener errors (unparsable output, unsupported Yarn 4 tree entries) are
+  // routed into the stderr buffer by runProgram; never resolve past them.
+  if (stderrBuffer.length > 0) {
+    throw new Error(
+      `Invocation of yarn audit failed:\n${stderrBuffer.join("\n")}`,
+    );
+  }
   if (missingLockFile) {
     console.warn(
       yellow,
