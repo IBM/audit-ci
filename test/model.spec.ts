@@ -95,6 +95,67 @@ describe("Model", () => {
     );
   });
 
+  it.each([
+    { name: "no paths", findings: [{ paths: [] }], allowlist: [] },
+    { name: "no findings", findings: [], allowlist: [] },
+    {
+      name: "one allowlisted path and one finding without paths",
+      findings: [{ paths: ["app>axios"] }, { paths: [] }],
+      allowlist: ["GHSA-42xw-2xvc-qx8m|app>axios"],
+    },
+  ])("fails for an advisory with $name", ({ findings, allowlist }) => {
+    const advisoryId = "GHSA-42xw-2xvc-qx8m";
+    const summary = new Model({
+      levels: { low: false, moderate: false, high: true, critical: true },
+      allowlist: new Allowlist(allowlist),
+    }).load({
+      advisories: {
+        [advisoryId]: {
+          id: 1,
+          github_advisory_id: advisoryId,
+          module_name: "axios",
+          severity: "high",
+          url: `https://github.com/advisories/${advisoryId}`,
+          findings,
+        },
+      },
+    });
+
+    expect(summary).to.eql(
+      summaryWithDefault({
+        advisoriesFound: [advisoryId],
+        failedLevelsFound: ["high"],
+        advisoryPathsFound: [`${advisoryId}|axios`],
+        allowlistedPathsFound: allowlist,
+      }),
+    );
+  });
+
+  it.each([
+    "axios",
+    "GHSA-42xw-2xvc-qx8m",
+    "GHSA-42xw-2xvc-qx8m|axios",
+    "GHSA-42xw-2xvc-qx8m|*",
+  ])("allowlists an advisory without paths by %s", (allowlisted) => {
+    const summary = new Model({
+      levels: { low: false, moderate: false, high: true, critical: true },
+      allowlist: new Allowlist([allowlisted]),
+    }).load({
+      advisories: {
+        "GHSA-42xw-2xvc-qx8m": {
+          id: 1,
+          github_advisory_id: "GHSA-42xw-2xvc-qx8m",
+          module_name: "axios",
+          severity: "high",
+          url: "https://github.com/advisories/GHSA-42xw-2xvc-qx8m",
+          findings: [{ paths: [] }],
+        },
+      },
+    });
+
+    expect(summary.failedLevelsFound).to.eql([]);
+  });
+
   it("ignores severities that are set to false", () => {
     const model = new Model({
       levels: { critical: true, low: true, high: false, moderate: false },

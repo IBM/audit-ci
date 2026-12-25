@@ -117,7 +117,15 @@ class Model {
 
     const allowlistedPathsFoundSet = new Set<`${GitHubAdvisoryId}|${string}`>();
 
-    const flattenedPaths = findings.flatMap((finding) => finding.paths);
+    // pnpm 9 and older can report a finding without paths when node_modules
+    // is missing. Attribute it to the module itself: with no path to check,
+    // it would count as allowlisted.
+    const flattenedPaths = findings.flatMap(({ paths }) =>
+      paths.length > 0 ? paths : moduleName,
+    );
+    if (flattenedPaths.length === 0) {
+      flattenedPaths.push(moduleName);
+    }
     const flattenedAllowlist = flattenedPaths.map(
       (path) => `${githubAdvisoryId}|${path}` as const,
     );
@@ -267,8 +275,7 @@ class Model {
           }
         };
         walk(module, [module], new Set([module]));
-        // An advisory with no path counts as allowlisted, so if a cycle hid
-        // every real top, report the cut paths rather than nothing.
+        // If a cycle hid every real top, report the cut paths rather than nothing.
         return [...(paths.size > 0 ? paths : cutPaths)].sort((a, b) =>
           a.localeCompare(b),
         );
