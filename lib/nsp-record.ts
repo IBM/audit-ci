@@ -47,6 +47,18 @@ export function getNSPContent(nspRecord: NSPRecord | GitHubNSPRecord): NSPConten
   );
 }
 
+/** Timestamp until which a record allows its id; Infinity means no expiry, -Infinity means inactive. */
+export function activeUntil(content: NSPContent): number {
+  if (content.active === false) {
+    return Number.NEGATIVE_INFINITY;
+  }
+  if (content.expiry !== undefined && content.expiry !== "") {
+    const time = new Date(content.expiry).getTime();
+    return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
 /**
  * Determines if the NSPRecord is active.
  *
@@ -55,21 +67,5 @@ export function getNSPContent(nspRecord: NSPRecord | GitHubNSPRecord): NSPConten
  * @returns True if the record is active, false otherwise.
  */
 export function isNSPRecordActive(nspRecord: NSPRecord, now = new Date()): boolean {
-  const content = getNSPContent(nspRecord);
-  if (content.active === false) {
-    return false;
-  }
-
-  if (content.expiry || content.expiry === 0) {
-    const expiryDate = new Date(content.expiry);
-    if (!Number.isNaN(expiryDate.getTime())) {
-      // Expiry is valid, check if we've passed it yet.
-      return now.getTime() < expiryDate.getTime();
-    }
-
-    // Expiry isn't valid. For safety, disable the rule.
-    return false;
-  }
-
-  return true;
+  return now.getTime() < activeUntil(getNSPContent(nspRecord));
 }

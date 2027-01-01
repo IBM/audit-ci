@@ -184,6 +184,51 @@ describe("runCli", () => {
     );
   });
 
+  it.each([
+    ["[null]", /entry 0 must be a string or a non-empty object, got null/],
+    ["[42]", /entry 0 must be a string or a non-empty object, got number/],
+    ["[{}]", /entry 0 must be a string or a non-empty object, got object/],
+    ['[{"axios": true}]', /entry 'axios'.*expected an object, got boolean/],
+    [
+      '[{"axios": {"active": "false"}}]',
+      /entry 'axios' key 'active'.*expected boolean, got string/,
+    ],
+    ['[{"axios": {"notes": 42}}]', /entry 'axios' key 'notes'.*expected string, got number/],
+    [
+      '[{"axios": {"expiry": true}}]',
+      /entry 'axios' key 'expiry'.*expected string or finite number, got boolean/,
+    ],
+    [
+      '[{"axios": {"expiry": NaN}}]',
+      /entry 'axios' key 'expiry'.*expected string or finite number, got NaN/,
+    ],
+    [
+      '[{"axios": {"expiry": Infinity}}]',
+      /entry 'axios' key 'expiry'.*expected string or finite number, got Infinity/,
+    ],
+  ])("rejects malformed allowlist value %s", async (allowlist, message) => {
+    useArguments("--config", writeConfig(`{"allowlist": ${allowlist}}`));
+    await expect(runCli()).rejects.toThrow(message);
+  });
+
+  it("ignores extra metadata fields inside allowlist content", async () => {
+    useArguments(
+      "--config",
+      writeConfig(
+        '{"allowlist": [{"axios": {"active": true, "notes": "reviewed", "ticket": "SEC-123"}}]}',
+      ),
+    );
+    const config = await runCli();
+    expect(config?.allowlist.modules).toEqual(["axios"]);
+  });
+
+  it("rejects non-string extra-arg values", async () => {
+    useArguments("--config", writeConfig('{"extra-args": ["--offline", 42]}'));
+    await expect(runCli()).rejects.toThrow(
+      /Invalid config value for 'extra-args'.*expected an array of strings, got number at index 1/,
+    );
+  });
+
   it("rejects invalid output formats", async () => {
     useArguments("--config", writeConfig('{"output-format": "yaml"}'));
     await expect(runCli()).rejects.toThrow(/Invalid output format: yaml/);
