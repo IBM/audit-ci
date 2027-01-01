@@ -1,4 +1,8 @@
-export const blue = "\u001B[36m%s\u001B[0m";
-export const green = "\u001B[32m%s\u001B[0m";
-export const red = "\u001B[31m%s\u001B[0m";
-export const yellow = "\u001B[33m%s\u001B[0m";
+function colorFormat(stream: NodeJS.WriteStream, code: number): string {
+  return stream.isTTY && !process.env.NO_COLOR ? `\u001B[${code}m%s\u001B[0m` : "%s";
+}
+
+export const blue = colorFormat(process.stdout, 36);
+export const green = colorFormat(process.stdout, 32);
+export const red = colorFormat(process.stderr, 31);
+export const yellow = colorFormat(process.stderr, 33);
