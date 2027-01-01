@@ -212,7 +212,16 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function describeType(value: unknown): string {
-  return Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
+  if (Array.isArray(value)) {
+    return "array";
+  }
+  if (value === null) {
+    return "null";
+  }
+  if (typeof value === "number" && !Number.isFinite(value)) {
+    return String(value);
+  }
+  return typeof value;
 }
 
 function validateAllowlistValue(allowlist: unknown[], configPath: string): void {
@@ -238,13 +247,13 @@ function validateAllowlistValue(allowlist: unknown[], configPath: string): void 
           );
         }
         const expected =
-          key === "active" ? "boolean" : key === "notes" ? "string" : "string or number";
+          key === "active" ? "boolean" : key === "notes" ? "string" : "string or finite number";
         const matches =
           key === "active"
             ? typeof value === "boolean"
             : key === "notes"
               ? typeof value === "string"
-              : typeof value === "string" || typeof value === "number";
+              : typeof value === "string" || (typeof value === "number" && Number.isFinite(value));
         if (!matches) {
           throw new Error(
             `Invalid config value for 'allowlist' entry '${id}' key '${key}' in ${configPath}: expected ${expected}, got ${describeType(value)}.`,

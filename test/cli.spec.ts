@@ -196,7 +196,15 @@ describe("runCli", () => {
     ['[{"axios": {"notes": 42}}]', /entry 'axios' key 'notes'.*expected string, got number/],
     [
       '[{"axios": {"expiry": true}}]',
-      /entry 'axios' key 'expiry'.*expected string or number, got boolean/,
+      /entry 'axios' key 'expiry'.*expected string or finite number, got boolean/,
+    ],
+    [
+      '[{"axios": {"expiry": NaN}}]',
+      /entry 'axios' key 'expiry'.*expected string or finite number, got NaN/,
+    ],
+    [
+      '[{"axios": {"expiry": Infinity}}]',
+      /entry 'axios' key 'expiry'.*expected string or finite number, got Infinity/,
     ],
     ['[{"axios": {"actve": false}}]', /entry 'axios'.*unknown key 'actve'/],
   ])("rejects malformed allowlist value %s", async (allowlist, message) => {

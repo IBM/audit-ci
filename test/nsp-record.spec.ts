@@ -54,6 +54,9 @@ describe("isNSPRecordActive", () => {
     [{ expiry: "2022-11-20T11:00:00Z" }, true],
     [{ expiry: "2022-11-10T11:00:00Z" }, false],
     [{ expiry: "INVALID" }, false],
+    [{ expiry: "" }, true],
+    [{ expiry: Number.NaN }, false],
+    [{ expiry: Number.POSITIVE_INFINITY }, false],
     [{ active: false, expiry: "2022-11-20T11:00:00Z" }, false],
     [{ active: true, expiry: "2022-11-20T11:00:00Z" }, true],
   ])("evaluates object content %o as active=%s", (content, expected) => {
