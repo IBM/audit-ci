@@ -98,6 +98,7 @@ type YarnReporter = (summary: Summary, config: ReportConfig) => Summary;
 /** Share parsing and reporting between subprocess audits and recorded fixtures. */
 function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) {
   const { levels, "report-type": reportType, "output-format": outputFormat } = config;
+  const quiet = config._quiet === true;
   let missingLockFile = false;
   const model = new Model(config);
 
@@ -127,8 +128,13 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
   }
 
   const printHeader = (text: string) => {
-    if (outputFormat === "text") {
+    if (!quiet && outputFormat === "text") {
       console.log(blue, text);
+    }
+  };
+  const printReportJson = (data: unknown) => {
+    if (!quiet) {
+      printJson(data);
     }
   };
   switch (reportType) {
@@ -161,7 +167,7 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
   switch (reportType) {
     case "full": {
       printAuditData = (line: unknown) => {
-        printJson(line);
+        printReportJson(line);
       };
       break;
     }
@@ -171,14 +177,14 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
             if (isClassicAuditAdvisory(data, type)) {
               const severity = data.advisory.severity;
               if (severity !== "info" && levels[severity]) {
-                printJson(data);
+                printReportJson(data);
               }
             } else if (isClassicAuditSummary(data, type)) {
-              printJson(data);
+              printReportJson(data);
             }
           }
         : ({ metadata }: { metadata: Yarn2And3AuditReport.AuditMetadata }) => {
-            printJson(metadata);
+            printReportJson(metadata);
           };
       break;
     }
@@ -186,11 +192,11 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
       printAuditData = isYarnClassic
         ? ({ type, data }: { type: unknown; data: unknown }) => {
             if (isClassicAuditSummary(data, type)) {
-              printJson(data);
+              printReportJson(data);
             }
           }
         : ({ metadata }: { metadata: Yarn2And3AuditReport.AuditMetadata }) => {
-            printJson(metadata);
+            printReportJson(metadata);
           };
       break;
     }
@@ -225,7 +231,7 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
       if (isYarn4) {
         if (!("children" in line)) {
           if (reportType === "full") {
-            printJson(line);
+            printReportJson(line);
           }
           // Only skip recognized Yarn diagnostics; never silently drop output
           // we cannot interpret (e.g. a raw registry response from a Yarn
@@ -241,7 +247,7 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
         // must still produce an error instead of silently passing the audit.
         if (!children.URL && children.ID === `${moduleName} (deprecation)`) {
           if (reportType === "full") {
-            printJson(line);
+            printReportJson(line);
           }
           return;
         }
@@ -255,7 +261,7 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
           reportType === "full" ||
           (reportType === "important" && children.Severity !== "info" && levels[children.Severity])
         ) {
-          printJson(line);
+          printReportJson(line);
         }
         if (
           !children.URL &&
@@ -342,9 +348,9 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
   }
   function finish(reporter: YarnReporter = reportAudit): Summary {
     if (isYarn4 && (reportType === "summary" || reportType === "important")) {
-      printJson({ vulnerabilities: treeCounts });
+      printReportJson({ vulnerabilities: treeCounts });
     }
-    if (missingLockFile) {
+    if (missingLockFile && !quiet) {
       console.warn(
         yellow,
         "No yarn.lock file. This does not affect auditing, but it may be a mistake.",
@@ -352,7 +358,7 @@ function createYarnAuditSession(config: AuditCiFullConfig, yarnVersion: string) 
     }
 
     const summary = model.getSummary((a) => a.github_advisory_id);
-    if (reportType === "failures") {
+    if (reportType === "failures" && !quiet) {
       printFailuresReport(summary, outputFormat, yarnName, model.getFailingAdvisoryIds());
     }
     return reporter(summary, config);
@@ -431,7 +437,7 @@ export async function auditWithFullConfig(
     const auditRegistrySupported = yarnAuditSupportsRegistry(yarnVersion);
     if (auditRegistrySupported) {
       cliArguments.push("--registry", registry);
-    } else {
+    } else if (!config._quiet) {
       console.warn(yellow, "Yarn audit does not support the registry flag yet.");
     }
   }

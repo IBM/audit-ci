@@ -354,6 +354,27 @@ describe("pnpm-auditor", () => {
     );
     expect(summary).to.eql(summaryWithDefault());
   });
+  it("suppresses report output when _quiet is set", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      report(
+        reportPnpmCritical,
+        config({
+          levels: { critical: true },
+          "report-type": "failures",
+          "output-format": "text",
+          _quiet: true,
+        }),
+        (_summary) => _summary,
+      );
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
   it("prints only failing advisories in failures report mode", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {

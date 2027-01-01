@@ -123,10 +123,12 @@ export function report(
   reporter: (summary: Summary, config: ReportConfig, audit?: PNPMAuditReport.Audit) => Summary,
 ) {
   const { levels, "report-type": reportType, "output-format": outputFormat } = config;
-  printReport(parsedOutput, levels, reportType, outputFormat);
+  if (!config._quiet) {
+    printReport(parsedOutput, levels, reportType, outputFormat);
+  }
   const model = new Model(config);
   const summary = model.load(parsedOutput);
-  if (reportType === "failures") {
+  if (reportType === "failures" && !config._quiet) {
     printFailuresReport(summary, outputFormat, "PNPM", model.getFailingAdvisoryIds());
   }
   return reporter(summary, config, parsedOutput);

@@ -48,6 +48,32 @@ describe("audit dispatcher", () => {
     await expect(audit(config({ "package-manager": "yarn" }))).rejects.toBe("boom");
   });
 
+  it("suppresses retry and pass-enoaudit messages when _quiet is set", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(npmAuditor.auditWithFullConfig).mockRejectedValue(
+      new Error("registry does not support audit"),
+    );
+    try {
+      await expect(
+        audit(
+          config({
+            "package-manager": "npm",
+            "retry-count": 0,
+            "pass-enoaudit": true,
+            "output-format": "text",
+            _quiet: true,
+          }),
+        ),
+      ).resolves.toBeUndefined();
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+  });
+
   it("retries a retryable failure without text logging in json mode", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const summary = summaryWithDefault();

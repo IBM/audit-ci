@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { runCli } from "../lib/config.js";
+import { runCli, runCliCommand } from "../lib/config.js";
 
 const cli = path.resolve("dist/bin.js");
 const packageVersion = (
@@ -104,6 +104,49 @@ describe("runCli", () => {
   it("rejects positional arguments", async () => {
     useArguments("audit-ci.jsonc");
     await expect(runCli()).rejects.toThrow(/Unexpected argument/);
+  });
+
+  it("rejects extra positionals after sync", async () => {
+    useArguments("sync", "extra");
+    await expect(runCli()).rejects.toThrow(/Unexpected argument/);
+  });
+
+  it("loads the sync command with its raw config and text", async () => {
+    const configPath = writeConfig(
+      '{\n  // comment\n  "package-manager": "npm",\n  "moderate": true,\n  "allowlist": ["GHSA-keep-keep-keep"]\n}\n',
+    );
+    useArguments("sync", "--config", configPath);
+
+    const action = await runCliCommand();
+
+    expect(action).toEqual(
+      expect.objectContaining({
+        command: "sync",
+        configPath,
+        rawText: readFileSync(configPath, "utf8"),
+        rawConfig: expect.objectContaining({
+          moderate: true,
+          allowlist: ["GHSA-keep-keep-keep"],
+        }),
+      }),
+    );
+    if (action?.command !== "sync") {
+      throw new Error("expected a sync action");
+    }
+    expect(action.config.levels.moderate).toBe(true);
+  });
+
+  it("does not mutate raw config extra-args when mapping the CLI config", async () => {
+    const configPath = writeConfig('{"package-manager": "npm", "extra-args": ["\\\\--offline"]}');
+    useArguments("sync", "--config", configPath);
+
+    const action = await runCliCommand();
+
+    if (action?.command !== "sync") {
+      throw new Error("expected a sync action");
+    }
+    expect(action.config["extra-args"]).toEqual(["--offline"]);
+    expect(action.rawConfig["extra-args"]).toEqual(["\\--offline"]);
   });
 
   it("reports unreadable config files with their path", async () => {

@@ -27,6 +27,7 @@ const isVia = <T>(via: T | string): via is T => {
 
 export interface Summary {
   advisoriesFound: string[];
+  failingAdvisoriesFound?: string[];
   failedLevelsFound: ("low" | "moderate" | "high" | "critical")[];
   allowlistedAdvisoriesNotFound: string[];
   allowlistedModulesNotFound: string[];
@@ -79,8 +80,11 @@ class Model {
   allowlistedPathsFound: string[];
   advisoriesFound: ProcessedAdvisory[];
   advisoryPathsFound: string[];
+  includeFailingAdvisories: boolean;
 
-  constructor(config: Pick<AuditCiFullConfig, "allowlist" | "levels">) {
+  constructor(
+    config: Pick<AuditCiFullConfig, "allowlist" | "levels" | "_includeFailingAdvisories">,
+  ) {
     const unsupported = Object.keys(config.levels).filter(
       (level) => !SUPPORTED_SEVERITY_LEVELS.has(level),
     );
@@ -96,6 +100,7 @@ class Model {
     this.allowlistedPathsFound = [];
     this.advisoriesFound = [];
     this.advisoryPathsFound = [];
+    this.includeFailingAdvisories = config._includeFailingAdvisories === true;
   }
 
   process(advisory: RawAdvisory) {
@@ -346,6 +351,15 @@ class Model {
       allowlistedPathsFound: this.allowlistedPathsFound,
       advisoryPathsFound: this.advisoryPathsFound,
     };
+    if (this.includeFailingAdvisories) {
+      summary.failingAdvisoriesFound = [
+        ...new Set(
+          this.advisoriesFound
+            .filter((advisory) => advisory.severity !== "info")
+            .map((advisory) => advisoryMapper(advisory)),
+        ),
+      ].sort();
+    }
     return summary;
   }
 

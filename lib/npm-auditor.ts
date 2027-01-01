@@ -135,10 +135,12 @@ export function report(
   ) => Summary,
 ) {
   const { levels, "report-type": reportType, "output-format": outputFormat } = config;
-  printReport(parsedOutput, levels, reportType, outputFormat);
+  if (!config._quiet) {
+    printReport(parsedOutput, levels, reportType, outputFormat);
+  }
   const model = new Model(config);
   const summary = model.load(parsedOutput);
-  if (reportType === "failures") {
+  if (reportType === "failures" && !config._quiet) {
     printFailuresReport(summary, outputFormat, "NPM", model.getFailingAdvisoryIds());
   }
   return reporter(summary, config, parsedOutput);

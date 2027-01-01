@@ -97,7 +97,7 @@ async function audit(
         );
       const shouldRetry = attempt < maxRetryCount && isRetryableMessage;
       if (shouldRetry) {
-        if (outputFormat === "text") {
+        if (!config._quiet && outputFormat === "text") {
           console.log("Retrying audit...");
         }
         return run(attempt + 1);
@@ -105,10 +105,12 @@ async function audit(
       const shouldPassWithoutAuditing =
         passENoAudit && isRetryableMessage && !isPartialAuditMessage;
       if (shouldPassWithoutAuditing) {
-        console.warn(
-          yellow,
-          `ACTION RECOMMENDED: An audit could not performed due to ${maxRetryCount} audits that resulted in ENOAUDIT. Perform an audit manually and verify that no significant vulnerabilities exist before merging.`,
-        );
+        if (!config._quiet) {
+          console.warn(
+            yellow,
+            `ACTION RECOMMENDED: An audit could not performed due to ${maxRetryCount} audits that resulted in ENOAUDIT. Perform an audit manually and verify that no significant vulnerabilities exist before merging.`,
+          );
+        }
         return undefined;
       }
       throw error;
