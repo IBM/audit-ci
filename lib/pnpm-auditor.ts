@@ -40,7 +40,7 @@ async function runPnpmAudit(config: AuditCiFullConfig): Promise<PNPMAuditReport.
 
     if (pnpmAuditSupportsRegistry(pnpmVersion)) {
       cliArguments.push("--registry", registry);
-    } else {
+    } else if (!config._quiet) {
       console.warn(
         yellow,
         `Update PNPM to version >=${MINIMUM_PNPM_AUDIT_REGISTRY_VERSION} to use the --registry flag`,

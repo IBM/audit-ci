@@ -59,6 +59,7 @@ describe("applySyncResult", () => {
         advisories: ["GHSA-old-old-old"],
         paths: ["GHSA-path-path-path|old>path"],
       },
+      skipped: [],
     };
 
     const { changed, updatedText } = applySyncResult(rawText, rawConfig, result);
@@ -80,10 +81,12 @@ describe("applySyncResult", () => {
     const result: SyncResult = {
       added: [],
       removed: { modules: [], advisories: [], paths: [] },
+      skipped: [],
     };
 
     expect(applySyncResult(rawText, rawConfig, result)).toEqual({
       changed: false,
+      result,
       updatedText: rawText,
     });
   });
@@ -94,6 +97,7 @@ describe("applySyncResult", () => {
     const result: SyncResult = {
       added: [{ id: "GHSA-new-new-new", url: "https://example.com", paths: ["pkg"] }],
       removed: { modules: [], advisories: [], paths: [] },
+      skipped: [],
     };
 
     const { changed, updatedText } = applySyncResult(rawText, rawConfig, result);
@@ -102,17 +106,62 @@ describe("applySyncResult", () => {
     expect(jju.parse(updatedText)).toEqual({ moderate: true, allowlist: ["GHSA-new-new-new"] });
   });
 
-  it("replaces an existing inactive entry for a currently failing advisory", () => {
-    const rawText = '{"allowlist": [{"GHSA-new-new-new": {"active": false}}]}\n';
+  it("adds non-GHSA advisories as path entries", () => {
+    const url = "https://nvd.nist.gov/vuln/detail/CVE-2021-23337";
+    const rawText = '{"allowlist": []}\n';
     const rawConfig = jju.parse(rawText) as Record<string, unknown>;
+    const advisory = { id: url, url, paths: ["app>pkg", "other>pkg"] };
     const result: SyncResult = {
-      added: [{ id: "GHSA-new-new-new", url: "https://example.com", paths: ["pkg"] }],
+      added: [advisory],
       removed: { modules: [], advisories: [], paths: [] },
+      skipped: [],
     };
 
-    const { updatedText } = applySyncResult(rawText, rawConfig, result);
+    const outcome = applySyncResult(rawText, rawConfig, result);
 
-    expect(jju.parse(updatedText)).toEqual({ allowlist: ["GHSA-new-new-new"] });
+    expect(outcome.changed).toBe(true);
+    expect(jju.parse(outcome.updatedText)).toEqual({
+      allowlist: [`${url}|app>pkg`, `${url}|other>pkg`],
+    });
+    expect(outcome.result.added).toEqual([advisory]);
+  });
+
+  it("fails when a non-GHSA advisory has no paths to allowlist", () => {
+    const url = "https://nvd.nist.gov/vuln/detail/CVE-2021-23337";
+    const result: SyncResult = {
+      added: [{ id: url, url, paths: [] }],
+      removed: { modules: [], advisories: [], paths: [] },
+      skipped: [],
+    };
+
+    expect(() => applySyncResult('{"allowlist": []}\n', {}, result)).toThrow(
+      /has no dependency paths to add to the allowlist/,
+    );
+  });
+
+  it.each([
+    ["inactive", '{"GHSA-new-new-new": {"active": false, "notes": "review gate"}}'],
+    ["expired", '{"GHSA-new-new-new": {"expiry": "2000-01-01", "notes": "expired"}}'],
+  ])("preserves an existing %s entry and skips adding a duplicate", (_name, rawEntry) => {
+    const rawText = `{"allowlist": [${rawEntry}]}\n`;
+    const rawConfig = jju.parse(rawText) as Record<string, unknown>;
+    const advisory = {
+      id: "GHSA-new-new-new",
+      url: "https://example.com",
+      paths: ["pkg"],
+    };
+    const result: SyncResult = {
+      added: [advisory],
+      removed: { modules: [], advisories: [], paths: [] },
+      skipped: [],
+    };
+
+    const outcome = applySyncResult(rawText, rawConfig, result);
+
+    expect(outcome.changed).toBe(false);
+    expect(outcome.updatedText).toBe(rawText);
+    expect(outcome.result.added).toEqual([]);
+    expect(outcome.result.skipped).toEqual([advisory]);
   });
 });
 
@@ -138,9 +187,29 @@ describe("computeSyncFromSummary", () => {
         },
       ],
       removed: { modules: [], advisories: ["GHSA-old-old-old"], paths: [] },
+      skipped: [],
     });
     expect(outcome.changed).toBe(true);
     expect(jju.parse(outcome.updatedText)).toEqual({ allowlist: ["GHSA-new-new-new"] });
+  });
+
+  it("writes non-GHSA failing advisories as path entries", () => {
+    const url = "https://nvd.nist.gov/vuln/detail/CVE-2021-23337";
+    const rawText = '{"allowlist": []}\n';
+    const rawConfig = jju.parse(rawText) as Record<string, unknown>;
+    const summary = summaryWithDefault({
+      advisoriesFound: [url],
+      failingAdvisoriesFound: [url],
+      advisoryPathsFound: [`${url}|app>pkg`],
+    });
+
+    const outcome = computeSyncFromSummary(rawText, rawConfig, summary);
+
+    expect(outcome.changed).toBe(true);
+    expect(outcome.result.added).toEqual([{ id: url, url, paths: ["app>pkg"] }]);
+    expect(jju.parse(outcome.updatedText)).toEqual({
+      allowlist: [`${url}|app>pkg`],
+    });
   });
 });
 
@@ -230,6 +299,7 @@ describe("printSyncResult", () => {
     const result: SyncResult = {
       added: [],
       removed: { modules: [], advisories: [], paths: [] },
+      skipped: [],
     };
     try {
       printSyncResult(result, "json");
@@ -242,14 +312,17 @@ describe("printSyncResult", () => {
   it("reports when the allowlist is already up to date", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
-      printSyncResult({ added: [], removed: { modules: [], advisories: [], paths: [] } }, "text");
+      printSyncResult(
+        { added: [], removed: { modules: [], advisories: [], paths: [] }, skipped: [] },
+        "text",
+      );
       expect(logSpy.mock.calls).toEqual([["Allowlist is already up to date."]]);
     } finally {
       logSpy.mockRestore();
     }
   });
 
-  it("prints added and removed entries in text output", () => {
+  it("prints added, skipped, and removed entries in text output", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const result: SyncResult = {
       added: [
@@ -261,6 +334,10 @@ describe("printSyncResult", () => {
         advisories: ["GHSA-old-old-old"],
         paths: ["GHSA-old-old-old|old"],
       },
+      skipped: [
+        { id: "GHSA-skip-skip-skip", url: "https://example.com", paths: ["app>skip"] },
+        { id: "GHSA-skip-two-two", url: "https://example.com", paths: [] },
+      ],
     };
     try {
       printSyncResult(result, "text");
@@ -271,6 +348,10 @@ describe("printSyncResult", () => {
             "  GHSA-new-new-new",
             "    app>new",
             "  GHSA-two-two-two",
+            "Skipped 2 failing advisories with inactive or expired allowlist entries:",
+            "  GHSA-skip-skip-skip",
+            "    app>skip",
+            "  GHSA-skip-two-two",
             "Removed 3 stale allowlist entries:",
             "  modules: old-module",
             "  advisories: GHSA-old-old-old",
@@ -283,16 +364,20 @@ describe("printSyncResult", () => {
     }
   });
 
-  it("uses singular wording for one added and one removed entry", () => {
+  it("uses singular wording for one added, skipped, and removed entry", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const result: SyncResult = {
       added: [{ id: "GHSA-new-new-new", url: "https://example.com", paths: ["app>new"] }],
       removed: { modules: ["old-module"], advisories: [], paths: [] },
+      skipped: [{ id: "GHSA-skip-skip-skip", url: "https://example.com", paths: ["app>skip"] }],
     };
     try {
       printSyncResult(result, "text");
       const output = String(logSpy.mock.calls[0]?.[0]);
       expect(output).toContain("Added 1 allowlist entry:");
+      expect(output).toContain(
+        "Skipped 1 failing advisory with an inactive or expired allowlist entry:",
+      );
       expect(output).toContain("Removed 1 stale allowlist entry:");
     } finally {
       logSpy.mockRestore();
