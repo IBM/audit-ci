@@ -164,6 +164,9 @@ All configuration lives in the config file. Options that older versions accepted
 directly to config keys (`-m` → `"moderate": true`, `--pass-enoaudit` → `"pass-enoaudit": true`,
 ...); see [Migrating to v8](#to-v8). Run `npx audit-ci --help` for usage.
 
+Color output is disabled when the destination stream is not a TTY or when the `NO_COLOR`
+environment variable is set to a non-empty value.
+
 ## Allowlisting
 
 Allowlisting suppresses an advisory from the audit. Teams allowlist advisories when a fix is in
