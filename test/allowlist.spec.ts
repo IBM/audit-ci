@@ -70,6 +70,45 @@ describe("Allowlist", () => {
     },
   );
 
+  it.each([
+    [
+      "expired then future",
+      [{ id: { expiry: "2000-01-01" } }, { id: { expiry: "2999-01-01" } }],
+      { id: { expiry: "2999-01-01" } },
+    ],
+    [
+      "future then expired",
+      [{ id: { expiry: "2999-01-01" } }, { id: { expiry: "2000-01-01" } }],
+      { id: { expiry: "2999-01-01" } },
+    ],
+    ["inactive then active", [{ id: { active: false } }, { id: {} }], { id: {} }],
+    ["active then inactive", [{ id: {} }, { id: { active: false } }], { id: {} }],
+    ["finite then no expiry", [{ id: { expiry: "2999-01-01" } }, { id: {} }], { id: {} }],
+    ["no expiry then finite", [{ id: {} }, { id: { expiry: "2999-01-01" } }], { id: {} }],
+  ])(
+    "keeps duplicate allowlist records active and keeps the longest-lived record (%s)",
+    (_name, records, expectedRecord) => {
+      const allowlist = new Allowlist(records);
+      expect(allowlist.modules).to.eql(["id"]);
+      expect(allowlist.moduleRecords).to.eql([expectedRecord]);
+
+      const mapped = Allowlist.mapConfigToAllowlist({ allowlist: records });
+      expect(mapped.modules).to.eql(["id"]);
+      expect(mapped.moduleRecords).to.eql([expectedRecord]);
+    },
+  );
+
+  it("does not allowlist a duplicate id when every record is inactive or expired", () => {
+    const allowlist = Allowlist.mapConfigToAllowlist({
+      allowlist: [
+        { id: { active: false } },
+        { id: { expiry: "2000-01-01" } },
+        { id: { expiry: "INVALID" } },
+      ],
+    });
+    expect(allowlist.modules).to.eql([]);
+  });
+
   it("can map config to empty Allowlist", () => {
     const { advisories, modules, paths } = Allowlist.mapConfigToAllowlist({
       allowlist: [],
@@ -180,7 +219,7 @@ describe("normalizeAllowlistRecord", () => {
 });
 
 describe("dedupeAllowlistRecords", () => {
-  it("dedupes every key in multi-key objects while keeping the first entry's content", () => {
+  it("dedupes every key in multi-key objects while keeping the longest-active entry", () => {
     const records = dedupeAllowlistRecords([
       { abc: { active: true }, xyz: { active: false, notes: "First xyz" } },
       "xyz",
@@ -190,9 +229,16 @@ describe("dedupeAllowlistRecords", () => {
 
     expect(records).to.eql([
       { abc: { active: true } },
-      { xyz: { active: false, notes: "First xyz" } },
+      { xyz: { active: true, expiry: undefined, notes: undefined } },
       { def: { active: true } },
     ]);
+  });
+
+  it("keeps the duplicate with the latest expiry regardless of order", () => {
+    const oldEntry = { id: { active: true, expiry: "2000-01-01" } };
+    const newEntry = { id: { active: true, expiry: "2999-01-01" } };
+    expect(dedupeAllowlistRecords([oldEntry, newEntry])).to.eql([newEntry]);
+    expect(dedupeAllowlistRecords([newEntry, oldEntry])).to.eql([newEntry]);
   });
 
   it("should dedupe string allowlist ids", () => {

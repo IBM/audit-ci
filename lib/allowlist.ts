@@ -5,6 +5,7 @@ import {
   type NSPRecord,
   type GitHubNSPRecord,
   getAllowlistId,
+  getNSPContent,
   isNSPRecordActive,
 } from "./nsp-record.js";
 
@@ -41,8 +42,22 @@ function expandAllowlistRecords(recordsOrIds: AllowlistRecord[]): AllowlistRecor
   });
 }
 
+/** Timestamp until which a record allows its id; Infinity means no expiry, -Infinity means inactive. */
+function activeUntil(content: NSPContent): number {
+  if (content.active === false) {
+    return Number.NEGATIVE_INFINITY;
+  }
+  if (content.expiry || content.expiry === 0) {
+    const time = new Date(content.expiry).getTime();
+    return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
+  }
+  return Number.POSITIVE_INFINITY;
+}
+
 /**
  * Removes duplicate allowlist items from an array based on the allowlist id.
+ * Duplicate ids keep the record that stays active longest so the result does
+ * not depend on record order and any active duplicate keeps the id allowlisted.
  *
  * @param recordsOrIds An array containing allowlist string ids or NSPRecords.
  * @returns An array of NSPRecords with duplicates removed.
@@ -52,8 +67,9 @@ export function dedupeAllowlistRecords(recordsOrIds: AllowlistRecord[]): NSPReco
   for (const recordOrId of expandAllowlistRecords(recordsOrIds)) {
     const nspRecord = normalizeAllowlistRecord(recordOrId);
     const advisoryId = getAllowlistId(nspRecord);
+    const existing = map.get(advisoryId);
 
-    if (!map.has(advisoryId)) {
+    if (!existing || activeUntil(getNSPContent(nspRecord)) > activeUntil(getNSPContent(existing))) {
       map.set(advisoryId, nspRecord);
     }
   }
@@ -81,7 +97,7 @@ class Allowlist {
     if (!input) {
       return;
     }
-    for (const allowlist of expandAllowlistRecords(input)) {
+    for (const allowlist of dedupeAllowlistRecords(input) as AllowlistRecord[]) {
       if (typeof allowlist === "number") {
         throw new TypeError(
           "Unsupported number as allowlist. Perform codemod to update config to use GitHub advisory as identifiers: https://github.com/quinnturner/audit-ci-codemod with `npx @quinnturner/audit-ci-codemod`. See also: https://github.com/IBM/audit-ci/pull/217",
@@ -93,8 +109,7 @@ class Allowlist {
         continue;
       }
 
-      const allowlistId =
-        typeof allowlist === "string" ? allowlist : getAllowlistId(allowlistNspRecord);
+      const allowlistId = getAllowlistId(allowlistNspRecord);
 
       if (allowlistId.includes(">") || allowlistId.includes("|")) {
         this.paths.push(allowlistId);
@@ -111,9 +126,7 @@ class Allowlist {
 
   static mapConfigToAllowlist(config: Readonly<{ allowlist: AllowlistRecord[] }>) {
     const { allowlist } = config;
-    const deduplicatedAllowlist = dedupeAllowlistRecords(allowlist || []);
-    const allowlistObject = new Allowlist(deduplicatedAllowlist);
-    return allowlistObject;
+    return new Allowlist(allowlist || []);
   }
 }
 
