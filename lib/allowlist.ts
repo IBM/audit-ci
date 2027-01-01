@@ -4,6 +4,7 @@ import {
   type NSPContent,
   type NSPRecord,
   type GitHubNSPRecord,
+  activeUntil,
   getAllowlistId,
   getNSPContent,
   isNSPRecordActive,
@@ -40,18 +41,6 @@ function expandAllowlistRecords(recordsOrIds: AllowlistRecord[]): AllowlistRecor
     }
     return Object.entries(recordOrId).map(([id, content]) => ({ [id]: content }));
   });
-}
-
-/** Timestamp until which a record allows its id; Infinity means no expiry, -Infinity means inactive. */
-function activeUntil(content: NSPContent): number {
-  if (content.active === false) {
-    return Number.NEGATIVE_INFINITY;
-  }
-  if (content.expiry || content.expiry === 0) {
-    const time = new Date(content.expiry).getTime();
-    return Number.isNaN(time) ? Number.NEGATIVE_INFINITY : time;
-  }
-  return Number.POSITIVE_INFINITY;
 }
 
 /**

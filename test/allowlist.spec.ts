@@ -241,6 +241,17 @@ describe("dedupeAllowlistRecords", () => {
     expect(dedupeAllowlistRecords([newEntry, oldEntry])).to.eql([newEntry]);
   });
 
+  it("ranks non-finite expiry as inactive and empty expiry as no expiry when combining duplicates", () => {
+    const futureEntry = { id: { active: true, expiry: "2999-01-01" } };
+    const nanEntry = { id: { active: true, expiry: Number.NaN } };
+    const infiniteEntry = { id: { active: true, expiry: Number.POSITIVE_INFINITY } };
+    const noExpiryEntry = { id: { active: true, expiry: "" } };
+    expect(dedupeAllowlistRecords([nanEntry, futureEntry])).to.eql([futureEntry]);
+    expect(dedupeAllowlistRecords([futureEntry, nanEntry])).to.eql([futureEntry]);
+    expect(dedupeAllowlistRecords([infiniteEntry, futureEntry])).to.eql([futureEntry]);
+    expect(dedupeAllowlistRecords([futureEntry, noExpiryEntry])).to.eql([noExpiryEntry]);
+  });
+
   it("should dedupe string allowlist ids", () => {
     const records = dedupeAllowlistRecords(["abc", "abc", "xyz"]);
     expect(records.length).to.eql(2);
