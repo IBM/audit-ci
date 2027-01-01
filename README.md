@@ -136,7 +136,7 @@ exits 0. `audit-ci` fails the audit when Bun reports `did not answer the audit r
   "allowlist": ["GHSA-42xw-2xvc-qx8m", "axios", "*|vite>*"],
 
   "package-manager": "auto", // "auto" | "npm" | "yarn" | "pnpm" | "bun"
-  "report-type": "important", // "important" | "summary" | "full" | "failures"
+  "report-type": "important", // "important" | "summary" | "full" | "failures" | "classified"
   "output-format": "text", // "text" | "json"
   "pass-enoaudit": false,
   "show-found": true,
@@ -398,6 +398,49 @@ With `"output-format": "json"`, it prints:
 }
 ```
 
+### Classify findings and show a summary status
+
+`report-type: "classified"` groups results into `unallowed`, `allowed`, `belowThreshold`, and
+`stale` entries, and adds a `summary` with a status and count. `allowed` are failing-severity
+findings suppressed by the allowlist; `belowThreshold` are findings below the configured severity
+(including `info`); `stale` lists allowlist entries that matched nothing. The summary status is the
+highest-priority category present: `vulnerabilities-found`, `suppressed-vulnerabilities`,
+`stale-overrides`, or `none`. Only `unallowed` findings fail the audit.
+
+```jsonc
+{
+  "$schema": "https://raw.githubusercontent.com/IBM/audit-ci/main/docs/schema.json",
+  "moderate": true,
+  "report-type": "classified",
+}
+```
+
+```sh
+npx audit-ci@^8 --config ./audit-ci.jsonc
+```
+
+With `"output-format": "json"`, each advisory entry has `id`, `url`, `severity`, `module`, `paths`,
+and an optional `title`:
+
+```json
+{
+  "allowed": [],
+  "belowThreshold": [],
+  "stale": { "modules": [], "advisories": [], "paths": [] },
+  "unallowed": [
+    {
+      "id": "GHSA-42xw-2xvc-qx8m",
+      "url": "https://github.com/advisories/GHSA-42xw-2xvc-qx8m",
+      "severity": "moderate",
+      "module": "axios",
+      "title": "Axios denial of service",
+      "paths": ["axios"]
+    }
+  ],
+  "summary": { "status": "vulnerabilities-found", "count": 1 }
+}
+```
+
 ### Pass extra arguments to Yarn Berry (Yarn >=3.3.0)
 
 ```jsonc
@@ -493,25 +536,25 @@ Version 8 requires Node 22.13.0 or newer and publishes ESM only. **CLI options w
 CLI accepts only `--config <path>` (now required), `--help`, and `--version`. Move flags into the
 config file; keys match the old option names:
 
-| Removed option                      | Config-file replacement                                           |
-| ----------------------------------- | ----------------------------------------------------------------- |
-| `-l` / `--low`                      | `"low": true`                                                     |
-| `-m` / `--moderate`                 | `"moderate": true`                                                |
-| `-h` / `--high`                     | `"high": true`                                                    |
-| `-c` / `--critical`                 | `"critical": true`                                                |
-| `-p` / `--package-manager`          | `"package-manager": "auto" \| "npm" \| "yarn" \| "pnpm" \| "bun"` |
-| `-a` / `--allowlist`                | `"allowlist": ["example"]`                                        |
-| `-d` / `--directory`                | `"directory": "./"`                                               |
-| `-o` / `--output-format`            | `"output-format": "text" \| "json"`                               |
-| `-r` / `--report`                   | `"report-type": "full"`                                           |
-| `-s` / `--summary`                  | `"report-type": "summary"`                                        |
-| `--report-type`                     | `"report-type": "important" \| "summary" \| "full" \| "failures"` |
-| `--show-found` / `--show-not-found` | `"show-found": true` / `"show-not-found": true`                   |
-| `--registry`                        | `"registry": "https://registry.example.com"`                      |
-| `--retry-count`                     | `"retry-count": 5`                                                |
-| `--pass-enoaudit`                   | `"pass-enoaudit": true`                                           |
-| `--skip-dev`                        | `"skip-dev": true`                                                |
-| `--extra-args`                      | `"extra-args": ["--offline"]`                                     |
+| Removed option                      | Config-file replacement                                                           |
+| ----------------------------------- | --------------------------------------------------------------------------------- |
+| `-l` / `--low`                      | `"low": true`                                                                     |
+| `-m` / `--moderate`                 | `"moderate": true`                                                                |
+| `-h` / `--high`                     | `"high": true`                                                                    |
+| `-c` / `--critical`                 | `"critical": true`                                                                |
+| `-p` / `--package-manager`          | `"package-manager": "auto" \| "npm" \| "yarn" \| "pnpm" \| "bun"`                 |
+| `-a` / `--allowlist`                | `"allowlist": ["example"]`                                                        |
+| `-d` / `--directory`                | `"directory": "./"`                                                               |
+| `-o` / `--output-format`            | `"output-format": "text" \| "json"`                                               |
+| `-r` / `--report`                   | `"report-type": "full"`                                                           |
+| `-s` / `--summary`                  | `"report-type": "summary"`                                                        |
+| `--report-type`                     | `"report-type": "important" \| "summary" \| "full" \| "failures" \| "classified"` |
+| `--show-found` / `--show-not-found` | `"show-found": true` / `"show-not-found": true`                                   |
+| `--registry`                        | `"registry": "https://registry.example.com"`                                      |
+| `--retry-count`                     | `"retry-count": 5`                                                                |
+| `--pass-enoaudit`                   | `"pass-enoaudit": true`                                                           |
+| `--skip-dev`                        | `"skip-dev": true`                                                                |
+| `--extra-args`                      | `"extra-args": ["--offline"]`                                                     |
 
 Values are type-checked: severities are booleans, `allowlist` and `extra-args` are arrays,
 `retry-count` is a number, and `output-format` must be `"text"` or `"json"`.

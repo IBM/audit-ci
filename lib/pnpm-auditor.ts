@@ -2,7 +2,13 @@ import type { PNPMAuditReport } from "audit-types";
 import { spawnSync } from "cross-spawn";
 import * as semver from "semver";
 import { blue, yellow } from "./colors.js";
-import { printFailuresReport, type ReportConfig, reportAudit, runProgram } from "./common.js";
+import {
+  printClassifiedReport,
+  printFailuresReport,
+  type ReportConfig,
+  reportAudit,
+  runProgram,
+} from "./common.js";
 import {
   type AuditCiConfig,
   type AuditCiFullConfig,
@@ -104,14 +110,15 @@ function printReport(
       printReportObject("PNPM audit report summary:", parsedOutput.metadata);
       break;
     }
-    case "failures": {
+    case "failures":
+    case "classified": {
       // Printed after the model filters allowlisted and below-threshold findings.
       break;
     }
     default: {
       reportType satisfies never;
       throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
+        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures', 'classified']\`.`,
       );
     }
   }
@@ -128,6 +135,8 @@ export function report(
   const summary = model.load(parsedOutput);
   if (reportType === "failures") {
     printFailuresReport(summary, outputFormat, "PNPM", model.getFailingAdvisoryIds());
+  } else if (reportType === "classified") {
+    printClassifiedReport(model.getClassifiedReport(), outputFormat, "PNPM");
   }
   return reporter(summary, config, parsedOutput);
 }

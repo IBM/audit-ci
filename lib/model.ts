@@ -1,6 +1,7 @@
 import type { GitHubAdvisoryId, NPMAuditReportV2 } from "audit-types";
 import type Allowlist from "./allowlist.js";
 import {
+  gitHubAdvisoryIdToUrl,
   gitHubAdvisoryUrlToAdvisoryKey,
   isGitHubAdvisoryId,
   matchString,
@@ -25,6 +26,37 @@ const isVia = <T>(via: T | string): via is T => {
   return typeof via !== "string";
 };
 
+export type ClassifiedSeverity = "critical" | "high" | "moderate" | "low" | "info";
+
+export interface ClassifiedAdvisory {
+  id: string;
+  url: string;
+  severity: ClassifiedSeverity;
+  module: string;
+  title?: string;
+  paths: string[];
+}
+
+export interface ClassifiedStale {
+  modules: string[];
+  advisories: string[];
+  paths: string[];
+}
+
+export type ClassifiedStatus =
+  | "vulnerabilities-found"
+  | "suppressed-vulnerabilities"
+  | "stale-overrides"
+  | "none";
+
+export interface ClassifiedReport {
+  allowed: ClassifiedAdvisory[];
+  belowThreshold: ClassifiedAdvisory[];
+  stale: ClassifiedStale;
+  unallowed: ClassifiedAdvisory[];
+  summary: { status: ClassifiedStatus; count: number };
+}
+
 export interface Summary {
   advisoriesFound: string[];
   failedLevelsFound: ("low" | "moderate" | "high" | "critical")[];
@@ -40,15 +72,50 @@ export interface Summary {
 interface ProcessedAdvisory {
   id: number;
   github_advisory_id: string;
-  severity: "critical" | "high" | "moderate" | "low" | "info";
+  severity: ClassifiedSeverity;
   module_name: string;
+  title?: string;
   url: string;
   findings: { paths: string[] }[];
 }
 
 interface RawAdvisory extends Omit<ProcessedAdvisory, "github_advisory_id"> {
   github_advisory_id?: string;
-  title?: string;
+}
+
+function normalizePaths(paths: readonly string[]): string[] {
+  return [...new Set(paths)].sort((a, b) => a.localeCompare(b));
+}
+
+function compareClassifiedAdvisories(a: ClassifiedAdvisory, b: ClassifiedAdvisory): number {
+  return a.id.localeCompare(b.id) || a.module.localeCompare(b.module);
+}
+
+function recordClassifiedAdvisory(
+  target: Map<string, ClassifiedAdvisory>,
+  advisory: RawAdvisory,
+  githubAdvisoryId: string,
+  paths: readonly string[],
+) {
+  const existing = target.get(githubAdvisoryId);
+  if (existing) {
+    existing.paths = normalizePaths([...existing.paths, ...paths]);
+    if (existing.title === undefined && advisory.title !== undefined) {
+      existing.title = advisory.title;
+    }
+    return;
+  }
+  const entry: ClassifiedAdvisory = {
+    id: githubAdvisoryId,
+    url: gitHubAdvisoryIdToUrl(githubAdvisoryId),
+    severity: advisory.severity,
+    module: advisory.module_name,
+    paths: normalizePaths(paths),
+  };
+  if (advisory.title !== undefined) {
+    entry.title = advisory.title;
+  }
+  target.set(githubAdvisoryId, entry);
 }
 
 // These simplify testing by requiring only the relevant parts of the
@@ -79,6 +146,9 @@ class Model {
   allowlistedPathsFound: string[];
   advisoriesFound: ProcessedAdvisory[];
   advisoryPathsFound: string[];
+  allowedAdvisories: Map<string, ClassifiedAdvisory>;
+  belowThresholdAdvisories: Map<string, ClassifiedAdvisory>;
+  unallowedAdvisories: Map<string, ClassifiedAdvisory>;
 
   constructor(config: Pick<AuditCiFullConfig, "allowlist" | "levels">) {
     const unsupported = Object.keys(config.levels).filter(
@@ -96,6 +166,9 @@ class Model {
     this.allowlistedPathsFound = [];
     this.advisoriesFound = [];
     this.advisoryPathsFound = [];
+    this.allowedAdvisories = new Map();
+    this.belowThresholdAdvisories = new Map();
+    this.unallowedAdvisories = new Map();
   }
 
   process(advisory: RawAdvisory) {
@@ -105,21 +178,35 @@ class Model {
         `Unsupported severity ${JSON.stringify(severity)} for advisory ${JSON.stringify(moduleName)}; cannot verify audit results.`,
       );
     }
+    const githubAdvisoryId = isGitHubAdvisoryId(advisory.github_advisory_id)
+      ? advisory.github_advisory_id
+      : gitHubAdvisoryUrlToAdvisoryKey(advisory.url);
+
+    // Registries can report a finding without paths (e.g. to pnpm 9). Attribute it
+    // to the module itself: with no path to check, it would count as allowlisted.
+    const flattenedPaths = findings.flatMap(({ paths }) => (paths.length > 0 ? paths : moduleName));
+    if (flattenedPaths.length === 0) {
+      flattenedPaths.push(moduleName);
+    }
+
+    const isFailingSeverity =
+      severity !== "info" && isEnabledFailingSeverity(this.failingSeverities, severity);
     // Match allowlist entries below the threshold too, so active entries are
     // recorded as found instead of being reported as stale.
-    const isBelowThreshold =
-      severity !== "info" && !isEnabledFailingSeverity(this.failingSeverities, severity);
+    const isBelowThreshold = severity !== "info" && !isFailingSeverity;
+
+    const recordMatched = () => {
+      const target = isFailingSeverity ? this.allowedAdvisories : this.belowThresholdAdvisories;
+      recordClassifiedAdvisory(target, advisory, githubAdvisoryId, flattenedPaths);
+    };
 
     if (this.allowlist.modules.includes(moduleName)) {
       if (!this.allowlistedModulesFound.includes(moduleName)) {
         this.allowlistedModulesFound.push(moduleName);
       }
+      recordMatched();
       return;
     }
-
-    const githubAdvisoryId = isGitHubAdvisoryId(advisory.github_advisory_id)
-      ? advisory.github_advisory_id
-      : gitHubAdvisoryUrlToAdvisoryKey(advisory.url);
 
     if (
       isGitHubAdvisoryId(githubAdvisoryId) &&
@@ -128,17 +215,12 @@ class Model {
       if (!this.allowlistedAdvisoriesFound.includes(githubAdvisoryId)) {
         this.allowlistedAdvisoriesFound.push(githubAdvisoryId);
       }
+      recordMatched();
       return;
     }
 
     const allowlistedPathsFoundSet = new Set<string>();
 
-    // Registries can report a finding without paths (e.g. to pnpm 9). Attribute it
-    // to the module itself: with no path to check, it would count as allowlisted.
-    const flattenedPaths = findings.flatMap(({ paths }) => (paths.length > 0 ? paths : moduleName));
-    if (flattenedPaths.length === 0) {
-      flattenedPaths.push(moduleName);
-    }
     const flattenedAllowlist = flattenedPaths.map((path) => `${githubAdvisoryId}|${path}` as const);
     const { truthy, falsy } = partition(flattenedAllowlist, (path) =>
       this.allowlist.paths.some((allowedPath) => matchString(allowedPath, path)),
@@ -154,12 +236,37 @@ class Model {
     }
 
     if (isBelowThreshold) {
+      recordClassifiedAdvisory(
+        this.belowThresholdAdvisories,
+        advisory,
+        githubAdvisoryId,
+        flattenedPaths,
+      );
       return;
     }
 
     const isAllowListed = falsy.length === 0;
     if (isAllowListed) {
+      recordMatched();
       return;
+    }
+
+    if (isFailingSeverity) {
+      const prefixLength = githubAdvisoryId.length + 1;
+      const unallowedPaths = falsy.map((entry) => entry.slice(prefixLength));
+      recordClassifiedAdvisory(
+        this.unallowedAdvisories,
+        advisory,
+        githubAdvisoryId,
+        unallowedPaths,
+      );
+    } else {
+      recordClassifiedAdvisory(
+        this.belowThresholdAdvisories,
+        advisory,
+        githubAdvisoryId,
+        flattenedPaths,
+      );
     }
 
     this.advisoriesFound.push({ ...advisory, github_advisory_id: githubAdvisoryId });
@@ -228,13 +335,14 @@ class Model {
         }
         for (const via of vulnerability.via) {
           if (isVia(via)) {
-            const { source, url, name, severity } = via;
+            const { source, url, name, severity, title } = via;
             if (!advisoryMap.has(source)) {
               advisoryMap.set(source, {
                 id: source,
                 github_advisory_id: gitHubAdvisoryUrlToAdvisoryKey(url),
                 module_name: name,
                 severity,
+                title,
                 url,
                 findingsSet: new Set(),
                 findings: [],
@@ -347,6 +455,37 @@ class Model {
       advisoryPathsFound: this.advisoryPathsFound,
     };
     return summary;
+  }
+
+  /** Classifies findings for the classified report; does not throw on failing findings. */
+  getClassifiedReport(): ClassifiedReport {
+    const summary = this.getSummary();
+    const allowed = [...this.allowedAdvisories.values()].sort(compareClassifiedAdvisories);
+    const belowThreshold = [...this.belowThresholdAdvisories.values()].sort(
+      compareClassifiedAdvisories,
+    );
+    const unallowed = [...this.unallowedAdvisories.values()].sort(compareClassifiedAdvisories);
+    const stale: ClassifiedStale = {
+      modules: summary.allowlistedModulesNotFound,
+      advisories: summary.allowlistedAdvisoriesNotFound,
+      paths: summary.allowlistedPathsNotFound,
+    };
+    const staleCount = stale.modules.length + stale.advisories.length + stale.paths.length;
+
+    let status: ClassifiedStatus = "none";
+    let count = 0;
+    if (unallowed.length > 0) {
+      status = "vulnerabilities-found";
+      count = unallowed.length;
+    } else if (allowed.length > 0) {
+      status = "suppressed-vulnerabilities";
+      count = allowed.length;
+    } else if (staleCount > 0) {
+      status = "stale-overrides";
+      count = staleCount;
+    }
+
+    return { allowed, belowThreshold, stale, unallowed, summary: { status, count } };
   }
 
   /** Advisory ids that contributed to failing the audit (`info` never fails). */

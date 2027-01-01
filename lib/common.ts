@@ -8,7 +8,7 @@ import { ReadlineTransform } from "readline-transform";
 import type Allowlist from "./allowlist.js";
 import { blue, yellow } from "./colors.js";
 import { type AuditCiConfig } from "./config.js";
-import { type Summary } from "./model.js";
+import { type ClassifiedAdvisory, type ClassifiedReport, type Summary } from "./model.js";
 
 export function partition<T>(a: T[], fun: (parameter: T) => boolean) {
   const returnValue: { truthy: T[]; falsy: T[] } = { truthy: [], falsy: [] };
@@ -76,6 +76,71 @@ export function printFailuresReport(
   console.log(JSON.stringify(buildFailuresReport(summary, failingAdvisoryIds), undefined, 2));
 }
 
+export function printClassifiedReport(
+  report: ClassifiedReport,
+  outputFormat: "text" | "json",
+  reportLabel: string,
+) {
+  if (outputFormat === "json") {
+    console.log(JSON.stringify(report, undefined, 2));
+    return;
+  }
+  console.log(blue, `${reportLabel} audit report classified:`);
+  console.log(formatClassifiedReportText(report));
+}
+
+function formatClassifiedAdvisory(entry: ClassifiedAdvisory): string[] {
+  const title = entry.title === undefined ? "" : `: ${entry.title}`;
+  const lines = [`  ${entry.id} (${entry.severity}) ${entry.module}${title}`];
+  if (entry.paths.length === 1) {
+    lines.push(`    path: ${entry.paths[0]}`);
+  } else if (entry.paths.length > 1) {
+    lines.push("    paths:");
+    for (const path of entry.paths) {
+      lines.push(`      ${path}`);
+    }
+  } else {
+    lines.push("    paths: none");
+  }
+  lines.push(`    link: ${entry.url}`);
+  return lines;
+}
+
+function formatClassifiedReportText(report: ClassifiedReport): string {
+  const sections: string[] = [];
+  const addEntries = (title: string, entries: ClassifiedAdvisory[]) => {
+    if (entries.length === 0) {
+      return;
+    }
+    sections.push(
+      [`${title} (${entries.length}):`, ...entries.flatMap(formatClassifiedAdvisory)].join("\n"),
+    );
+  };
+
+  addEntries("Unallowed vulnerabilities", report.unallowed);
+  addEntries("Allowed vulnerabilities", report.allowed);
+  addEntries("Below-threshold vulnerabilities", report.belowThreshold);
+
+  const staleLines: string[] = [];
+  if (report.stale.modules.length > 0) {
+    staleLines.push(`  modules: ${report.stale.modules.join(", ")}`);
+  }
+  if (report.stale.advisories.length > 0) {
+    staleLines.push(`  advisories: ${report.stale.advisories.join(", ")}`);
+  }
+  if (report.stale.paths.length > 0) {
+    staleLines.push(`  paths: ${report.stale.paths.join(", ")}`);
+  }
+  if (staleLines.length > 0) {
+    const staleCount =
+      report.stale.modules.length + report.stale.advisories.length + report.stale.paths.length;
+    sections.push([`Stale allowlist entries (${staleCount}):`, ...staleLines].join("\n"));
+  }
+
+  sections.push(`Summary: ${report.summary.status} (${report.summary.count})`);
+  return sections.join("\n\n");
+}
+
 export function reportAudit(summary: Summary, config: ReportConfig) {
   const {
     allowlist,
@@ -95,7 +160,7 @@ export function reportAudit(summary: Summary, config: ReportConfig) {
     advisoryPathsFound,
   } = summary;
 
-  if (outputFormat === "text") {
+  if (outputFormat === "text" && reportType !== "classified") {
     if (allowlist.modules.length > 0) {
       console.log(blue, `Modules to allowlist: ${allowlist.modules.join(", ")}.`);
     }

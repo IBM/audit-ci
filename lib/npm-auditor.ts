@@ -1,6 +1,12 @@
 import type { NPMAuditReportV1, NPMAuditReportV2 } from "audit-types";
 import { blue } from "./colors.js";
-import { printFailuresReport, reportAudit, type ReportConfig, runProgram } from "./common.js";
+import {
+  printClassifiedReport,
+  printFailuresReport,
+  reportAudit,
+  type ReportConfig,
+  runProgram,
+} from "./common.js";
 import {
   type AuditCiConfig,
   type AuditCiFullConfig,
@@ -112,14 +118,15 @@ function printReport(
       printReportObject("NPM audit report summary:", parsedOutput.metadata);
       break;
     }
-    case "failures": {
+    case "failures":
+    case "classified": {
       // Printed after the model filters allowlisted and below-threshold findings.
       break;
     }
     default: {
       reportType satisfies never;
       throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
+        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures', 'classified']\`.`,
       );
     }
   }
@@ -140,6 +147,8 @@ export function report(
   const summary = model.load(parsedOutput);
   if (reportType === "failures") {
     printFailuresReport(summary, outputFormat, "NPM", model.getFailingAdvisoryIds());
+  } else if (reportType === "classified") {
+    printClassifiedReport(model.getClassifiedReport(), outputFormat, "NPM");
   }
   return reporter(summary, config, parsedOutput);
 }
