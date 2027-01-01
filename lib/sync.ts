@@ -35,6 +35,53 @@ function allowlistKeysForAdvisory(entry: { id: string; paths: string[] }): strin
   );
 }
 
+/**
+ * jju leaves the indentation of a removed first object key behind as a
+ * whitespace-only line. Drop only the whitespace-only lines it inserted,
+ * preserving any such lines the original file already had in place.
+ */
+function stripIntroducedWhitespaceLines(originalText: string, updatedText: string): string {
+  const originalLines = originalText.split("\n");
+  const updatedLines = updatedText.split("\n");
+  const originalCount = originalLines.length;
+  const updatedCount = updatedLines.length;
+  const lcs: Uint32Array[] = Array.from(
+    { length: originalCount + 1 },
+    () => new Uint32Array(updatedCount + 1),
+  );
+  for (let i = originalCount - 1; i >= 0; i--) {
+    for (let j = updatedCount - 1; j >= 0; j--) {
+      lcs[i][j] =
+        originalLines[i] === updatedLines[j]
+          ? lcs[i + 1][j + 1] + 1
+          : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+    }
+  }
+
+  const result: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (j < updatedCount) {
+    if (i < originalCount && originalLines[i] === updatedLines[j]) {
+      result.push(updatedLines[j]);
+      i++;
+      j++;
+      continue;
+    }
+    if (i < originalCount && lcs[i + 1][j] >= lcs[i][j + 1]) {
+      i++;
+      continue;
+    }
+    const line = updatedLines[j];
+    const content = line.endsWith("\r") ? line.slice(0, -1) : line;
+    if (!/^[ \t]+$/.test(content)) {
+      result.push(line);
+    }
+    j++;
+  }
+  return result.join("\n");
+}
+
 export function applySyncResult(
   rawText: string,
   rawConfig: Record<string, unknown>,
@@ -102,10 +149,11 @@ export function applySyncResult(
   if (!changed) {
     return { changed: false, result: finalized, updatedText: rawText };
   }
+  const updatedText = jju.update(rawText, { ...rawConfig, allowlist });
   return {
     changed: true,
     result: finalized,
-    updatedText: jju.update(rawText, { ...rawConfig, allowlist }),
+    updatedText: stripIntroducedWhitespaceLines(rawText, updatedText),
   };
 }
 

@@ -75,6 +75,84 @@ describe("applySyncResult", () => {
     ]);
   });
 
+  it("does not leave a whitespace-only line when removing the first key of an entry", () => {
+    const rawText = `{
+  "allowlist": [
+    {
+      "GHSA-old-old-old": {
+        "active": true,
+      },
+      "GHSA-keep-keep-keep": {
+        "active": false,
+        "notes": "keep",
+      },
+    },
+  ],
+}
+`;
+    const rawConfig = jju.parse(rawText) as Record<string, unknown>;
+    const result: SyncResult = {
+      added: [],
+      removed: { modules: [], advisories: ["GHSA-old-old-old"], paths: [] },
+      skipped: [],
+    };
+
+    const { updatedText } = applySyncResult(rawText, rawConfig, result);
+
+    expect(updatedText).not.toMatch(/^[ \t]+$/m);
+    expect(updatedText).toContain('    {\n      "GHSA-keep-keep-keep"');
+  });
+
+  it("preserves an original whitespace-only line while removing the introduced one", () => {
+    const indentation = " ".repeat(6);
+    const rawText = `{
+  "allowlist": [
+    {
+      "GHSA-old-old-old": {
+        "active": true,
+      },
+      "GHSA-keep-keep-keep": {
+        "active": false,
+        "notes": "keep",
+      },
+    },
+    {
+      "GHSA-other-other": {
+${indentation}
+        "active": true,
+      },
+    },
+  ],
+}
+`;
+    const rawConfig = jju.parse(rawText) as Record<string, unknown>;
+    const result: SyncResult = {
+      added: [],
+      removed: { modules: [], advisories: ["GHSA-old-old-old"], paths: [] },
+      skipped: [],
+    };
+
+    const { updatedText } = applySyncResult(rawText, rawConfig, result);
+
+    expect(updatedText).toBe(`{
+  "allowlist": [
+    {
+      "GHSA-keep-keep-keep": {
+        "active": false,
+        "notes": "keep",
+      },
+    },
+    {
+      "GHSA-other-other": {
+${indentation}
+        "active": true,
+      },
+    },
+  ],
+}
+`);
+  });
+
   it("returns the original text when there is nothing to sync", () => {
     const rawText = '{"allowlist": ["GHSA-keep-keep-keep"]}\n';
     const rawConfig = jju.parse(rawText) as Record<string, unknown>;
