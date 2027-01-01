@@ -35,6 +35,36 @@ function allowlistKeysForAdvisory(entry: { id: string; paths: string[] }): strin
   );
 }
 
+/**
+ * jju leaves the indentation of a removed first object key behind as a
+ * whitespace-only line. Drop only the whitespace-only lines it introduced,
+ * preserving any such lines the original file already had.
+ */
+function stripIntroducedWhitespaceLines(originalText: string, updatedText: string): string {
+  const originalCounts = new Map<string, number>();
+  for (const line of originalText.split("\n")) {
+    const content = line.endsWith("\r") ? line.slice(0, -1) : line;
+    if (/^[ \t]+$/.test(content)) {
+      originalCounts.set(content, (originalCounts.get(content) ?? 0) + 1);
+    }
+  }
+  return updatedText
+    .split("\n")
+    .filter((line) => {
+      const content = line.endsWith("\r") ? line.slice(0, -1) : line;
+      if (!/^[ \t]+$/.test(content)) {
+        return true;
+      }
+      const remaining = originalCounts.get(content) ?? 0;
+      if (remaining === 0) {
+        return false;
+      }
+      originalCounts.set(content, remaining - 1);
+      return true;
+    })
+    .join("\n");
+}
+
 export function applySyncResult(
   rawText: string,
   rawConfig: Record<string, unknown>,
@@ -102,10 +132,11 @@ export function applySyncResult(
   if (!changed) {
     return { changed: false, result: finalized, updatedText: rawText };
   }
+  const updatedText = jju.update(rawText, { ...rawConfig, allowlist });
   return {
     changed: true,
     result: finalized,
-    updatedText: jju.update(rawText, { ...rawConfig, allowlist }),
+    updatedText: stripIntroducedWhitespaceLines(rawText, updatedText),
   };
 }
 
