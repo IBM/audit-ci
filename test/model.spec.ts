@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import Allowlist from "../lib/allowlist.js";
 import { mapAuditCiConfigToAuditCiFullConfig } from "../lib/config.js";
 import { Allowlist as ExportedAllowlist } from "../lib/index.js";
-import Model from "../lib/model.js";
+import Model, { type Summary } from "../lib/model.js";
 import { summaryWithDefault } from "./common.js";
 
 function config(additions: any) {
@@ -1042,4 +1042,50 @@ describe("Model", () => {
         .join(">")}>vulnerable`,
     );
   });
+
+  it.each<{ name: string; allowlist: string[]; expected: Partial<Summary> }>([
+    {
+      name: "module",
+      allowlist: ["vulnerable-module"],
+      expected: { allowlistedModulesFound: ["vulnerable-module"] },
+    },
+    {
+      name: "advisory",
+      allowlist: ["GHSA-low-low-low"],
+      expected: { allowlistedAdvisoriesFound: ["GHSA-low-low-low"] },
+    },
+    {
+      name: "path",
+      allowlist: ["GHSA-low-low-low|app>vulnerable-module"],
+      expected: { allowlistedPathsFound: ["GHSA-low-low-low|app>vulnerable-module"] },
+    },
+  ])(
+    "records a below-threshold allowlisted $name as found rather than stale",
+    ({ allowlist, expected }) => {
+      const summary = new Model({
+        levels: { low: false, moderate: true, high: true, critical: true },
+        allowlist: new Allowlist(allowlist),
+      }).load({
+        advisories: {
+          "GHSA-low-low-low": {
+            id: 1,
+            github_advisory_id: "GHSA-low-low-low",
+            module_name: "vulnerable-module",
+            severity: "low",
+            url: "https://github.com/advisories/GHSA-low-low-low",
+            findings: [{ paths: ["app>vulnerable-module"] }],
+          },
+        },
+      });
+
+      expect(summary).toEqual(
+        summaryWithDefault({
+          ...expected,
+          allowlistedModulesNotFound: [],
+          allowlistedAdvisoriesNotFound: [],
+          allowlistedPathsNotFound: [],
+        }),
+      );
+    },
+  );
 });
