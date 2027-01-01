@@ -1,13 +1,18 @@
 import type { PNPMAuditReport } from "audit-types";
 import { spawnSync } from "cross-spawn";
 import * as semver from "semver";
-import { blue, yellow } from "./colors.js";
-import { printFailuresReport, type ReportConfig, reportAudit, runProgram } from "./common.js";
+import { yellow } from "./colors.js";
+import {
+  printAuditReport,
+  printFailuresReport,
+  type ReportConfig,
+  reportAudit,
+  runProgram,
+} from "./common.js";
 import {
   type AuditCiConfig,
   type AuditCiFullConfig,
   mapAuditCiConfigToAuditCiFullConfig,
-  type ReportType,
 } from "./config.js";
 import Model, { type Summary } from "./model.js";
 
@@ -61,60 +66,19 @@ async function runPnpmAudit(config: AuditCiFullConfig): Promise<PNPMAuditReport.
   return stdoutBuffer;
 }
 
-function printReport(
+function importantAdvisories(
   parsedOutput: PNPMAuditReport.Audit,
   levels: AuditCiFullConfig["levels"],
-  reportType: ReportType,
-  outputFormat: "text" | "json",
 ) {
-  const printReportObject = (text: string, object: unknown) => {
-    if (outputFormat === "text") {
-      console.log(blue, text);
-    }
-    console.log(JSON.stringify(object, undefined, 2));
-  };
-  switch (reportType) {
-    case "full": {
-      printReportObject("PNPM audit report JSON:", parsedOutput);
-      break;
-    }
-    case "important": {
-      const { advisories, metadata } = parsedOutput;
-
-      const advisoryKeys = Object.keys(advisories);
-
-      const relevantAdvisoryLevels = advisoryKeys.filter((advisory) => {
-        const severity = advisories[advisory].severity;
-        return severity !== "info" && levels[severity];
-      });
-
-      const relevantAdvisories: Record<string, PNPMAuditReport.Advisory> = {};
-      for (const advisory of relevantAdvisoryLevels) {
-        relevantAdvisories[advisory] = advisories[advisory];
-      }
-
-      const keyFindings = {
-        advisories: relevantAdvisories,
-        metadata: metadata,
-      };
-      printReportObject("PNPM audit report results:", keyFindings);
-      break;
-    }
-    case "summary": {
-      printReportObject("PNPM audit report summary:", parsedOutput.metadata);
-      break;
-    }
-    case "failures": {
-      // Printed after the model filters allowlisted and below-threshold findings.
-      break;
-    }
-    default: {
-      reportType satisfies never;
-      throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
-      );
+  const { advisories } = parsedOutput;
+  const relevantAdvisories: Record<string, PNPMAuditReport.Advisory> = {};
+  for (const advisory of Object.keys(advisories)) {
+    const severity = advisories[advisory].severity;
+    if (severity !== "info" && levels[severity]) {
+      relevantAdvisories[advisory] = advisories[advisory];
     }
   }
+  return relevantAdvisories;
 }
 
 export function report(
@@ -124,7 +88,17 @@ export function report(
 ) {
   const { levels, "report-type": reportType, "output-format": outputFormat } = config;
   if (!config._quiet) {
-    printReport(parsedOutput, levels, reportType, outputFormat);
+    printAuditReport({
+      label: "PNPM",
+      reportType,
+      outputFormat,
+      full: parsedOutput,
+      important: () => ({
+        advisories: importantAdvisories(parsedOutput, levels),
+        metadata: parsedOutput.metadata,
+      }),
+      summary: () => parsedOutput.metadata,
+    });
   }
   const model = new Model(config);
   const summary = model.load(parsedOutput);

@@ -7,7 +7,7 @@ import escapeStringRegexp from "escape-string-regexp";
 import { ReadlineTransform } from "readline-transform";
 import type Allowlist from "./allowlist.js";
 import { blue, yellow } from "./colors.js";
-import { type AuditCiConfig } from "./config.js";
+import { type AuditCiConfig, type ReportType } from "./config.js";
 import { type Summary } from "./model.js";
 
 export function partition<T>(a: T[], fun: (parameter: T) => boolean) {
@@ -74,6 +74,47 @@ export function printFailuresReport(
     console.log(blue, `${reportLabel} audit report failures:`);
   }
   console.log(JSON.stringify(buildFailuresReport(summary, failingAdvisoryIds), undefined, 2));
+}
+
+export function printAuditReport(options: {
+  label: string;
+  reportType: ReportType;
+  outputFormat: "text" | "json";
+  full: unknown;
+  important: () => unknown;
+  summary: () => unknown;
+}) {
+  const { label, reportType, outputFormat, full, important, summary } = options;
+  const printReportObject = (text: string, object: unknown) => {
+    if (outputFormat === "text") {
+      console.log(blue, text);
+    }
+    console.log(JSON.stringify(object, undefined, 2));
+  };
+  switch (reportType) {
+    case "full": {
+      printReportObject(`${label} audit report JSON:`, full);
+      break;
+    }
+    case "important": {
+      printReportObject(`${label} audit report results:`, important());
+      break;
+    }
+    case "summary": {
+      printReportObject(`${label} audit report summary:`, summary());
+      break;
+    }
+    case "failures": {
+      // Printed after the model filters allowlisted and below-threshold findings.
+      break;
+    }
+    default: {
+      reportType satisfies never;
+      throw new Error(
+        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
+      );
+    }
+  }
 }
 
 export function reportAudit(summary: Summary, config: ReportConfig) {

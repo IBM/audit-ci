@@ -1,11 +1,15 @@
 import type { NPMAuditReportV1, NPMAuditReportV2 } from "audit-types";
-import { blue } from "./colors.js";
-import { printFailuresReport, reportAudit, type ReportConfig, runProgram } from "./common.js";
+import {
+  printAuditReport,
+  printFailuresReport,
+  reportAudit,
+  type ReportConfig,
+  runProgram,
+} from "./common.js";
 import {
   type AuditCiConfig,
   type AuditCiFullConfig,
   mapAuditCiConfigToAuditCiFullConfig,
-  type ReportType,
 } from "./config.js";
 import Model, { type Summary } from "./model.js";
 
@@ -54,75 +58,28 @@ export function isV2Audit(
   return "auditReportVersion" in parsedOutput && parsedOutput.auditReportVersion === 2;
 }
 
-function printReport(
+function importantAdvisories(
   parsedOutput: NPMAuditReportV1.Audit | NPMAuditReportV2.Audit,
   levels: AuditCiFullConfig["levels"],
-  reportType: ReportType,
-  outputFormat: "text" | "json",
 ) {
-  const printReportObject = (text: string, object: unknown) => {
-    if (outputFormat === "text") {
-      console.log(blue, text);
+  if (isV2Audit(parsedOutput)) {
+    const advisories = parsedOutput.vulnerabilities;
+    const relevantAdvisories: Record<string, NPMAuditReportV2.Advisory> = {};
+    for (const [key, advisory] of Object.entries(advisories)) {
+      if (advisory.severity !== "info" && levels[advisory.severity]) {
+        relevantAdvisories[key] = advisory;
+      }
     }
-    console.log(JSON.stringify(object, undefined, 2));
-  };
-  switch (reportType) {
-    case "full": {
-      printReportObject("NPM audit report JSON:", parsedOutput);
-      break;
-    }
-    case "important": {
-      const relevantAdvisories = (() => {
-        if (isV2Audit(parsedOutput)) {
-          const advisories = parsedOutput.vulnerabilities;
-          const relevantAdvisoryLevels = Object.keys(advisories).filter((advisory) => {
-            const severity = advisories[advisory].severity;
-            return severity !== "info" && levels[severity];
-          });
-
-          const relevantNpmV2Advisories: Record<string, NPMAuditReportV2.Advisory> = {};
-          for (const advisory of relevantAdvisoryLevels) {
-            relevantNpmV2Advisories[advisory] = advisories[advisory];
-          }
-          return relevantNpmV2Advisories;
-        } else {
-          const advisories = parsedOutput.advisories;
-          const advisoryKeys = Object.keys(advisories);
-          const relevantAdvisoryLevels = advisoryKeys.filter((advisory) => {
-            const severity = advisories[advisory].severity;
-            return severity !== "info" && levels[severity];
-          });
-
-          const relevantNpmV1Advisories: Record<string, NPMAuditReportV1.Advisory> = {};
-          for (const advisory of relevantAdvisoryLevels) {
-            relevantNpmV1Advisories[advisory] = advisories[advisory];
-          }
-          return relevantNpmV1Advisories;
-        }
-      })();
-
-      const keyFindings = {
-        advisories: relevantAdvisories,
-        metadata: parsedOutput.metadata,
-      };
-      printReportObject("NPM audit report results:", keyFindings);
-      break;
-    }
-    case "summary": {
-      printReportObject("NPM audit report summary:", parsedOutput.metadata);
-      break;
-    }
-    case "failures": {
-      // Printed after the model filters allowlisted and below-threshold findings.
-      break;
-    }
-    default: {
-      reportType satisfies never;
-      throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
-      );
+    return relevantAdvisories;
+  }
+  const advisories = parsedOutput.advisories;
+  const relevantAdvisories: Record<string, NPMAuditReportV1.Advisory> = {};
+  for (const [key, advisory] of Object.entries(advisories)) {
+    if (advisory.severity !== "info" && levels[advisory.severity]) {
+      relevantAdvisories[key] = advisory;
     }
   }
+  return relevantAdvisories;
 }
 
 export function report(
@@ -136,7 +93,17 @@ export function report(
 ) {
   const { levels, "report-type": reportType, "output-format": outputFormat } = config;
   if (!config._quiet) {
-    printReport(parsedOutput, levels, reportType, outputFormat);
+    printAuditReport({
+      label: "NPM",
+      reportType,
+      outputFormat,
+      full: parsedOutput,
+      important: () => ({
+        advisories: importantAdvisories(parsedOutput, levels),
+        metadata: parsedOutput.metadata,
+      }),
+      summary: () => parsedOutput.metadata,
+    });
   }
   const model = new Model(config);
   const summary = model.load(parsedOutput);

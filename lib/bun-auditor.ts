@@ -1,6 +1,6 @@
-import { blue } from "./colors.js";
 import {
   gitHubAdvisoryUrlToAdvisoryKey,
+  printAuditReport,
   printFailuresReport,
   type ReportConfig,
   reportAudit,
@@ -10,7 +10,6 @@ import {
   type AuditCiConfig,
   type AuditCiFullConfig,
   mapAuditCiConfigToAuditCiFullConfig,
-  type ReportType,
 } from "./config.js";
 import Model, { type Summary } from "./model.js";
 
@@ -135,54 +134,17 @@ function metadata(parsedOutput: BunAuditReport) {
   return { vulnerabilities };
 }
 
-function printReport(
-  parsedOutput: BunAuditReport,
-  levels: AuditCiFullConfig["levels"],
-  reportType: ReportType,
-  outputFormat: "text" | "json",
-) {
-  const printReportObject = (text: string, object: unknown) => {
-    if (outputFormat === "text") {
-      console.log(blue, text);
-    }
-    console.log(JSON.stringify(object, undefined, 2));
-  };
-  switch (reportType) {
-    case "full": {
-      printReportObject("Bun audit report JSON:", parsedOutput);
-      break;
-    }
-    case "important": {
-      const relevantAdvisories: BunAuditReport = {};
-      for (const [moduleName, moduleAdvisories] of Object.entries(parsedOutput)) {
-        const relevant = moduleAdvisories.filter(
-          (advisory) => advisory.severity !== "info" && levels[advisory.severity],
-        );
-        if (relevant.length > 0) {
-          relevantAdvisories[moduleName] = relevant;
-        }
-      }
-      printReportObject("Bun audit report results:", {
-        advisories: relevantAdvisories,
-        metadata: metadata(parsedOutput),
-      });
-      break;
-    }
-    case "summary": {
-      printReportObject("Bun audit report summary:", metadata(parsedOutput));
-      break;
-    }
-    case "failures": {
-      // Printed after the model filters allowlisted and below-threshold findings.
-      break;
-    }
-    default: {
-      reportType satisfies never;
-      throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
-      );
+function importantAdvisories(parsedOutput: BunAuditReport, levels: AuditCiFullConfig["levels"]) {
+  const relevantAdvisories: BunAuditReport = {};
+  for (const [moduleName, moduleAdvisories] of Object.entries(parsedOutput)) {
+    const relevant = moduleAdvisories.filter(
+      (advisory) => advisory.severity !== "info" && levels[advisory.severity],
+    );
+    if (relevant.length > 0) {
+      relevantAdvisories[moduleName] = relevant;
     }
   }
+  return relevantAdvisories;
 }
 
 export function report(
@@ -192,7 +154,17 @@ export function report(
 ) {
   const { levels, "report-type": reportType, "output-format": outputFormat } = config;
   if (!config._quiet) {
-    printReport(parsedOutput, levels, reportType, outputFormat);
+    printAuditReport({
+      label: "Bun",
+      reportType,
+      outputFormat,
+      full: parsedOutput,
+      important: () => ({
+        advisories: importantAdvisories(parsedOutput, levels),
+        metadata: metadata(parsedOutput),
+      }),
+      summary: () => metadata(parsedOutput),
+    });
   }
   const model = new Model(config);
   const summary = model.load(toAdvisories(parsedOutput));
