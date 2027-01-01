@@ -36,6 +36,15 @@ describe("runAuditCi", () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
+  it("prints CLI config errors and sets exitCode instead of rejecting", async () => {
+    vi.mocked(config.runCliCommand).mockRejectedValue(new Error("requires a config file"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(runAuditCi()).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenNthCalledWith(1, red, "requires a config file");
+    expect(errorSpy).toHaveBeenNthCalledWith(2, red, "Exiting...");
+    expect(process.exitCode).toBe(1);
+  });
+
   it("prints a pass message in text output on success", async () => {
     const cliConfig = baseConfig({
       "package-manager": "npm",

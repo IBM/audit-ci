@@ -7,14 +7,17 @@ import { printSyncResult, syncConfigFile } from "./sync.js";
  * Runs the audit-ci CLI.
  */
 export async function runAuditCi() {
-  const action = await runCliCommand();
-  if (!action) {
-    return;
-  }
-
-  const { "package-manager": packageManager, "output-format": outputFormat } = action.config;
-
+  let outputFormat: "text" | "json" = "text";
   try {
+    const action = await runCliCommand();
+    if (!action) {
+      return;
+    }
+
+    const { "package-manager": packageManager, "output-format": loadedOutputFormat } =
+      action.config;
+    outputFormat = loadedOutputFormat;
+
     if (action.command === "sync") {
       const result = await syncConfigFile(action);
       printSyncResult(result, outputFormat);
