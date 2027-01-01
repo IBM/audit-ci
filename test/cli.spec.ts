@@ -206,10 +206,20 @@ describe("runCli", () => {
       '[{"axios": {"expiry": Infinity}}]',
       /entry 'axios' key 'expiry'.*expected string or finite number, got Infinity/,
     ],
-    ['[{"axios": {"actve": false}}]', /entry 'axios'.*unknown key 'actve'/],
   ])("rejects malformed allowlist value %s", async (allowlist, message) => {
     useArguments("--config", writeConfig(`{"allowlist": ${allowlist}}`));
     await expect(runCli()).rejects.toThrow(message);
+  });
+
+  it("ignores extra metadata fields inside allowlist content", async () => {
+    useArguments(
+      "--config",
+      writeConfig(
+        '{"allowlist": [{"axios": {"active": true, "notes": "reviewed", "ticket": "SEC-123"}}]}',
+      ),
+    );
+    const config = await runCli();
+    expect(config?.allowlist.modules).toEqual(["axios"]);
   });
 
   it("rejects non-string extra-arg values", async () => {

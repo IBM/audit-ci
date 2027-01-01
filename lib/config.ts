@@ -242,9 +242,8 @@ function validateAllowlistValue(allowlist: unknown[], configPath: string): void 
       }
       for (const [key, value] of Object.entries(content)) {
         if (!ALLOWLIST_CONTENT_KEYS.has(key)) {
-          throw new Error(
-            `Invalid config value for 'allowlist' entry '${id}' in ${configPath}: unknown key '${key}'.`,
-          );
+          // Ignore extra metadata so existing configs with additional fields keep working.
+          continue;
         }
         const expected =
           key === "active" ? "boolean" : key === "notes" ? "string" : "string or finite number";
