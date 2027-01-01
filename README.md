@@ -302,7 +302,9 @@ independently with its own `active`, `expiry`, and `notes`.
 
 Object records are active by default. Set `active` to `false` to disable one; an expired or invalid
 `expiry` also disables it. In versions before 8, omitting `active` disabled object records — set
-`active: false` explicitly when upgrading if they should stay disabled.
+`active: false` explicitly when upgrading if they should stay disabled. When the same module,
+advisory, or path appears in more than one record, it stays allowlisted if any record is active;
+the record with the latest expiry wins.
 
 #### NSPRecord fields
 
