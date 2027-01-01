@@ -205,6 +205,66 @@ const defaults = {
 /** Config file keys accepted on top of the `defaults` keys. */
 const KNOWN_CONFIG_KEYS = new Set([...Object.keys(defaults), "$schema"]);
 
+const ALLOWLIST_CONTENT_KEYS = new Set(["active", "notes", "expiry"]);
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function describeType(value: unknown): string {
+  return Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
+}
+
+function validateAllowlistValue(allowlist: unknown[], configPath: string): void {
+  for (const [index, entry] of allowlist.entries()) {
+    if (typeof entry === "string") {
+      continue;
+    }
+    if (!isPlainObject(entry) || Object.keys(entry).length === 0) {
+      throw new Error(
+        `Invalid config value for 'allowlist' in ${configPath}: entry ${index} must be a string or a non-empty object, got ${describeType(entry)}.`,
+      );
+    }
+    for (const [id, content] of Object.entries(entry)) {
+      if (!isPlainObject(content)) {
+        throw new Error(
+          `Invalid config value for 'allowlist' entry '${id}' in ${configPath}: expected an object, got ${describeType(content)}.`,
+        );
+      }
+      for (const [key, value] of Object.entries(content)) {
+        if (!ALLOWLIST_CONTENT_KEYS.has(key)) {
+          throw new Error(
+            `Invalid config value for 'allowlist' entry '${id}' in ${configPath}: unknown key '${key}'.`,
+          );
+        }
+        const expected =
+          key === "active" ? "boolean" : key === "notes" ? "string" : "string or number";
+        const matches =
+          key === "active"
+            ? typeof value === "boolean"
+            : key === "notes"
+              ? typeof value === "string"
+              : typeof value === "string" || typeof value === "number";
+        if (!matches) {
+          throw new Error(
+            `Invalid config value for 'allowlist' entry '${id}' key '${key}' in ${configPath}: expected ${expected}, got ${describeType(value)}.`,
+          );
+        }
+      }
+    }
+  }
+}
+
+function validateExtraArgsValue(extraArgs: unknown[], configPath: string): void {
+  for (const [index, value] of extraArgs.entries()) {
+    if (typeof value !== "string") {
+      throw new Error(
+        `Invalid config value for 'extra-args' in ${configPath}: expected an array of strings, got ${describeType(value)} at index ${index}.`,
+      );
+    }
+  }
+}
+
 /** The value shape accepted for a config key, derived from its default value. */
 function expectedConfigValueType(key: string): "array" | "boolean" | "number" | "string" {
   const defaultValue = (defaults as Record<string, unknown>)[key];
@@ -403,6 +463,11 @@ function loadConfigFile(configPath: string): LoadedConfigFile {
       throw new Error(
         `Invalid config value for '${key}' in ${configPath}: expected ${expected}, got ${actual}.`,
       );
+    }
+    if (key === "allowlist") {
+      validateAllowlistValue(value as unknown[], configPath);
+    } else if (key === "extra-args") {
+      validateExtraArgsValue(value as unknown[], configPath);
     }
   }
 
