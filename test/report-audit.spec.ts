@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import Allowlist from "../lib/allowlist.js";
 import { blue } from "../lib/colors.js";
-import { buildFailuresReport, partition, printFailuresReport, reportAudit } from "../lib/common.js";
-import type { Summary } from "../lib/model.js";
+import {
+  buildFailuresReport,
+  partition,
+  printClassifiedReport,
+  printFailuresReport,
+  reportAudit,
+} from "../lib/common.js";
+import type { ClassifiedReport, Summary } from "../lib/model.js";
 
 function summary(overrides: Partial<Summary> = {}): Summary {
   return {
@@ -112,6 +118,36 @@ describe("reportAudit", () => {
       expect(warnMessages.some((message) => message.includes("paths:"))).toBe(true);
     } finally {
       warnSpy.mockRestore();
+    }
+  });
+
+  it("suppresses text allowlist guidance in classified report mode", () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(() =>
+        reportAudit(
+          summary({
+            allowlistedModulesFound: ["lodash"],
+            allowlistedAdvisoriesNotFound: ["GHSA-missing"],
+            failedLevelsFound: ["high"],
+            advisoriesFound: ["GHSA-rp65-9cf3-cjxr"],
+            advisoryPathsFound: ["GHSA-rp65-9cf3-cjxr|pkg"],
+          }),
+          {
+            allowlist: new Allowlist(["lodash", "GHSA-rp65-9cf3-cjxr"]),
+            "show-found": true,
+            "show-not-found": true,
+            "output-format": "text",
+            "report-type": "classified",
+          },
+        ),
+      ).toThrow("Failed security audit due to high vulnerabilities.");
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(logSpy).not.toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+      logSpy.mockRestore();
     }
   });
 
@@ -234,6 +270,105 @@ describe("failures report", () => {
       logSpy.mockClear();
       printFailuresReport(failed, "json", "Yarn Berry", failingIds);
       expect(logSpy.mock.calls).toEqual([[expected]]);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+});
+
+describe("classified report", () => {
+  const report: ClassifiedReport = {
+    allowed: [
+      {
+        id: "GHSA-allow-allow-allow",
+        url: "https://github.com/advisories/GHSA-allow-allow-allow",
+        severity: "moderate",
+        module: "allowed",
+        paths: ["allowed"],
+      },
+    ],
+    belowThreshold: [
+      {
+        id: "GHSA-info-info-info",
+        url: "https://github.com/advisories/GHSA-info-info-info",
+        severity: "info",
+        module: "info",
+        paths: [],
+      },
+      {
+        id: "GHSA-low-low-low",
+        url: "https://github.com/advisories/GHSA-low-low-low",
+        severity: "low",
+        module: "low",
+        title: "Low issue",
+        paths: ["app>low", "app>low2"],
+      },
+    ],
+    stale: {
+      modules: ["old-module"],
+      advisories: ["GHSA-old-old-old"],
+      paths: ["GHSA-old-old-old|old"],
+    },
+    unallowed: [
+      {
+        id: "GHSA-bad-bad-bad",
+        url: "https://github.com/advisories/GHSA-bad-bad-bad",
+        severity: "high",
+        module: "bad",
+        title: "Bad issue",
+        paths: ["app>bad"],
+      },
+    ],
+    summary: { status: "vulnerabilities-found", count: 1 },
+  };
+
+  it("prints classified text output", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      printClassifiedReport(report, "text", "NPM");
+      expect(logSpy.mock.calls).toEqual([
+        [blue, "NPM audit report classified:"],
+        [
+          [
+            "Unallowed vulnerabilities (1):",
+            "  GHSA-bad-bad-bad (high) bad: Bad issue",
+            "    path: app>bad",
+            "    link: https://github.com/advisories/GHSA-bad-bad-bad",
+            "",
+            "Allowed vulnerabilities (1):",
+            "  GHSA-allow-allow-allow (moderate) allowed",
+            "    path: allowed",
+            "    link: https://github.com/advisories/GHSA-allow-allow-allow",
+            "",
+            "Below-threshold vulnerabilities (2):",
+            "  GHSA-info-info-info (info) info",
+            "    paths: none",
+            "    link: https://github.com/advisories/GHSA-info-info-info",
+            "  GHSA-low-low-low (low) low: Low issue",
+            "    paths:",
+            "      app>low",
+            "      app>low2",
+            "    link: https://github.com/advisories/GHSA-low-low-low",
+            "",
+            "Stale allowlist entries (3):",
+            "  modules: old-module",
+            "  advisories: GHSA-old-old-old",
+            "  paths: GHSA-old-old-old|old",
+            "",
+            "Summary: vulnerabilities-found (1)",
+          ].join("\n"),
+        ],
+      ]);
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
+  it("prints classified JSON output", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      printClassifiedReport(report, "json", "NPM");
+      expect(logSpy.mock.calls).toEqual([[JSON.stringify(report, undefined, 2)]]);
     } finally {
       logSpy.mockRestore();
     }

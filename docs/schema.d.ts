@@ -101,12 +101,14 @@ export interface Schema {
 
   /**
    * Format for the audit report results. `full` and `important` print the package manager's
-   * report, `summary` prints the package manager's metadata, and `failures` prints only the
-   * advisories that fail the audit after allowlist and severity filtering.
+   * report, `summary` prints the package manager's metadata, `failures` prints only the
+   * advisories that fail the audit after allowlist and severity filtering, and `classified`
+   * groups findings into unallowed, allowed, below-threshold, and stale allowlist entries with
+   * a summary status.
    *
    * @default "important"
    */
-  "report-type"?: "full" | "important" | "summary" | "failures";
+  "report-type"?: "full" | "important" | "summary" | "failures" | "classified";
 
   /**
    * Skip auditing devDependencies.

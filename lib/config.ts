@@ -72,9 +72,15 @@ type ComplexConfig = {
   _bun?: string;
 };
 
-export type ReportType = "full" | "important" | "summary" | "failures";
+export type ReportType = "full" | "important" | "summary" | "failures" | "classified";
 
-const REPORT_TYPES: readonly ReportType[] = ["important", "full", "summary", "failures"];
+const REPORT_TYPES: readonly ReportType[] = [
+  "important",
+  "full",
+  "summary",
+  "failures",
+  "classified",
+];
 
 export type AuditCiFullConfig = {
   [K in keyof ComplexConfig]: ComplexConfig[K];

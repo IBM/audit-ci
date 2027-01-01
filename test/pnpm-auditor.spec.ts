@@ -1,6 +1,7 @@
 import type { PNPMAuditReport } from "audit-types";
 import { describe, expect, it, vi } from "vitest";
 import Allowlist from "../lib/allowlist.js";
+import type { ClassifiedReport } from "../lib/model.js";
 import { report } from "../lib/pnpm-auditor.js";
 import { config as baseConfig, summaryWithDefault, testDirectory } from "./common.js";
 import untypedReportPnpmAllowlistedPath from "./pnpm-allowlisted-path/pnpm-output.json" with { type: "json" };
@@ -341,6 +342,33 @@ describe("pnpm-auditor", () => {
       (_summary) => _summary,
     );
     expect(summary).to.eql(summaryWithDefault());
+  });
+  it("prints a classified report in classified report mode", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      report(
+        reportPnpmCritical,
+        config({
+          directory: testDirectory("pnpm-critical"),
+          levels: { critical: true },
+          "report-type": "classified",
+          "output-format": "json",
+        }),
+        (_summary) => _summary,
+      );
+      const parsed = JSON.parse(String(logSpy.mock.calls[0]?.[0])) as ClassifiedReport;
+      expect(parsed.unallowed).toEqual([
+        expect.objectContaining({
+          id: "GHSA-28xh-wpgr-7fm8",
+          severity: "critical",
+          module: "open",
+          paths: ["open"],
+        }),
+      ]);
+      expect(parsed.summary).toEqual({ status: "vulnerabilities-found", count: 1 });
+    } finally {
+      logSpy.mockRestore();
+    }
   });
   it("reports summary with no vulnerabilities when critical devDependency and skip-dev is true", () => {
     const summary = report(

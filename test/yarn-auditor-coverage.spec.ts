@@ -167,6 +167,38 @@ describe("yarn auditor reporting", () => {
     }
   });
 
+  it("prints a classified report in classified report mode", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      reportClassic(
+        readYarnClassicAuditOutput("yarn-1-high"),
+        config({
+          directory: testDirectory("yarn-1-high"),
+          levels: { high: true },
+          "package-manager": "yarn",
+          "report-type": "classified",
+          "output-format": "json",
+        }),
+        (_summary) => _summary,
+      );
+      const parsed = JSON.parse(String(logSpy.mock.calls[0]?.[0])) as {
+        unallowed: Array<Record<string, unknown>>;
+        summary: unknown;
+      };
+      expect(parsed.unallowed).toEqual([
+        expect.objectContaining({
+          id: "GHSA-hrpp-h998-j3pp",
+          severity: "high",
+          module: "qs",
+          paths: ["qs"],
+        }),
+      ]);
+      expect(parsed.summary).toEqual({ status: "vulnerabilities-found", count: 1 });
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+
   it("prints only failing advisories in failures report mode", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {

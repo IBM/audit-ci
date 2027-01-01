@@ -1088,4 +1088,197 @@ describe("Model", () => {
       );
     },
   );
+
+  it("classifies findings into allowed, below-threshold, unallowed, and stale entries", () => {
+    const model = new Model({
+      levels: { low: false, moderate: false, high: true, critical: true },
+      allowlist: new Allowlist([
+        "GHSA-allow-allow-allow",
+        "GHSA-pathp-pathp-pathp|app>allowed-path",
+        "stale-module",
+        "GHSA-stale-stale-stale",
+        "GHSA-old-old-old|app>old",
+      ]),
+    });
+    model.load({
+      advisories: {
+        1: {
+          id: 1,
+          github_advisory_id: "GHSA-allow-allow-allow",
+          module_name: "allowed-pkg",
+          title: "Allowed advisory",
+          severity: "high",
+          url: "https://github.com/advisories/GHSA-allow-allow-allow",
+          findings: [{ paths: ["app>allowed-pkg"] }],
+        },
+        2: {
+          id: 2,
+          github_advisory_id: "GHSA-pathp-pathp-pathp",
+          module_name: "path-pkg",
+          severity: "high",
+          url: "https://github.com/advisories/GHSA-pathp-pathp-pathp",
+          findings: [{ paths: ["app>allowed-path"] }],
+        },
+        3: {
+          id: 3,
+          github_advisory_id: "GHSA-bad-bad-bad",
+          module_name: "bad-pkg",
+          title: "Bad advisory",
+          severity: "high",
+          url: "https://github.com/advisories/GHSA-bad-bad-bad",
+          findings: [{ paths: ["app>bad-b"] }, { paths: ["app>bad-a"] }],
+        },
+        4: {
+          id: 4,
+          github_advisory_id: "GHSA-low-low-low",
+          module_name: "low-pkg",
+          severity: "low",
+          url: "https://github.com/advisories/GHSA-low-low-low",
+          findings: [{ paths: ["app>low-pkg"] }],
+        },
+      },
+    });
+
+    expect(model.getClassifiedReport()).toEqual({
+      allowed: [
+        {
+          id: "GHSA-allow-allow-allow",
+          url: "https://github.com/advisories/GHSA-allow-allow-allow",
+          severity: "high",
+          module: "allowed-pkg",
+          title: "Allowed advisory",
+          paths: ["app>allowed-pkg"],
+        },
+        {
+          id: "GHSA-pathp-pathp-pathp",
+          url: "https://github.com/advisories/GHSA-pathp-pathp-pathp",
+          severity: "high",
+          module: "path-pkg",
+          paths: ["app>allowed-path"],
+        },
+      ],
+      belowThreshold: [
+        {
+          id: "GHSA-low-low-low",
+          url: "https://github.com/advisories/GHSA-low-low-low",
+          severity: "low",
+          module: "low-pkg",
+          paths: ["app>low-pkg"],
+        },
+      ],
+      stale: {
+        modules: ["stale-module"],
+        advisories: ["GHSA-stale-stale-stale"],
+        paths: ["GHSA-old-old-old|app>old"],
+      },
+      unallowed: [
+        {
+          id: "GHSA-bad-bad-bad",
+          url: "https://github.com/advisories/GHSA-bad-bad-bad",
+          severity: "high",
+          module: "bad-pkg",
+          title: "Bad advisory",
+          paths: ["app>bad-a", "app>bad-b"],
+        },
+      ],
+      summary: { status: "vulnerabilities-found", count: 1 },
+    });
+  });
+
+  it("classifies module-allowlisted findings as allowed and info findings as below threshold", () => {
+    const model = new Model({
+      levels: { low: false, moderate: false, high: true, critical: true },
+      allowlist: new Allowlist(["allowed-module"]),
+    });
+    model.load({
+      advisories: {
+        1: {
+          id: 1,
+          github_advisory_id: "GHSA-modu-modu-modu",
+          module_name: "allowed-module",
+          severity: "high",
+          url: "https://github.com/advisories/GHSA-modu-modu-modu",
+          findings: [{ paths: ["allowed-module"] }],
+        },
+        2: {
+          id: 2,
+          github_advisory_id: "GHSA-info-info-info",
+          module_name: "info-module",
+          title: "Info advisory",
+          severity: "info",
+          url: "https://github.com/advisories/GHSA-info-info-info",
+          findings: [{ paths: ["info-module"] }],
+        },
+      },
+    });
+
+    const report = model.getClassifiedReport();
+    expect(report.allowed).toEqual([
+      {
+        id: "GHSA-modu-modu-modu",
+        url: "https://github.com/advisories/GHSA-modu-modu-modu",
+        severity: "high",
+        module: "allowed-module",
+        paths: ["allowed-module"],
+      },
+    ]);
+    expect(report.belowThreshold).toEqual([
+      {
+        id: "GHSA-info-info-info",
+        url: "https://github.com/advisories/GHSA-info-info-info",
+        severity: "info",
+        module: "info-module",
+        title: "Info advisory",
+        paths: ["info-module"],
+      },
+    ]);
+    expect(report.unallowed).toEqual([]);
+    expect(report.summary).toEqual({ status: "suppressed-vulnerabilities", count: 1 });
+  });
+
+  it("derives classified summary statuses for stale and empty results", () => {
+    const levels = { low: false, moderate: false, high: true, critical: true };
+    const staleReport = new Model({
+      levels,
+      allowlist: new Allowlist(["missing-module", "GHSA-missing-miss-miss"]),
+    }).getClassifiedReport();
+    expect(staleReport.summary).toEqual({ status: "stale-overrides", count: 2 });
+
+    const emptyReport = new Model({ levels, allowlist: new Allowlist() }).getClassifiedReport();
+    expect(emptyReport).toEqual({
+      allowed: [],
+      belowThreshold: [],
+      stale: { modules: [], advisories: [], paths: [] },
+      unallowed: [],
+      summary: { status: "none", count: 0 },
+    });
+  });
+
+  it("merges duplicate classified advisories and keeps the first title", () => {
+    const model = new Model({
+      levels: { low: false, moderate: false, high: true, critical: true },
+      allowlist: new Allowlist(),
+    });
+    const base = {
+      id: 1,
+      github_advisory_id: "GHSA-dupe-dupe-dupe",
+      module_name: "dupe",
+      severity: "high",
+      url: "https://github.com/advisories/GHSA-dupe-dupe-dupe",
+    } as const;
+    model.process({ ...base, findings: [{ paths: ["b"] }] });
+    model.process({ ...base, title: "First title", findings: [{ paths: ["a", "b"] }] });
+    model.process({ ...base, title: "Second title", findings: [{ paths: ["c"] }] });
+
+    expect(model.getClassifiedReport().unallowed).toEqual([
+      {
+        id: "GHSA-dupe-dupe-dupe",
+        url: "https://github.com/advisories/GHSA-dupe-dupe-dupe",
+        severity: "high",
+        module: "dupe",
+        title: "First title",
+        paths: ["a", "b", "c"],
+      },
+    ]);
+  });
 });

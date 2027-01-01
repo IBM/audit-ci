@@ -102,8 +102,8 @@
         },
         "report-type": {
           "default": "important",
-          "description": "Format for the audit report results. `full` and `important` print the package manager's report, `summary` prints the package manager's metadata, and `failures` prints only the advisories that fail the audit after allowlist and severity filtering.",
-          "enum": ["full", "important", "summary", "failures"],
+          "description": "Format for the audit report results. `full` and `important` print the package manager's report, `summary` prints the package manager's metadata, `failures` prints only the advisories that fail the audit after allowlist and severity filtering, and `classified` groups findings into unallowed, allowed, below-threshold, and stale allowlist entries with a summary status.",
+          "enum": ["full", "important", "summary", "failures", "classified"],
           "type": "string"
         },
         "retry-count": {

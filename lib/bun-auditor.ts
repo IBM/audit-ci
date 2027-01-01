@@ -1,6 +1,7 @@
 import { blue } from "./colors.js";
 import {
   gitHubAdvisoryUrlToAdvisoryKey,
+  printClassifiedReport,
   printFailuresReport,
   type ReportConfig,
   reportAudit,
@@ -103,6 +104,7 @@ function toAdvisories(parsedOutput: BunAuditReport) {
       github_advisory_id: string;
       severity: BunAdvisory["severity"];
       module_name: string;
+      title: string;
       url: string;
       findings: { paths: string[] }[];
     }
@@ -114,6 +116,7 @@ function toAdvisories(parsedOutput: BunAuditReport) {
         github_advisory_id: gitHubAdvisoryUrlToAdvisoryKey(advisory.url),
         severity: advisory.severity,
         module_name: moduleName,
+        title: advisory.title,
         url: advisory.url,
         findings: [{ paths: [moduleName] }],
       };
@@ -172,14 +175,15 @@ function printReport(
       printReportObject("Bun audit report summary:", metadata(parsedOutput));
       break;
     }
-    case "failures": {
+    case "failures":
+    case "classified": {
       // Printed after the model filters allowlisted and below-threshold findings.
       break;
     }
     default: {
       reportType satisfies never;
       throw new Error(
-        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures']\`.`,
+        `Invalid report type: ${reportType as string}. Should be \`['important', 'full', 'summary', 'failures', 'classified']\`.`,
       );
     }
   }
@@ -196,6 +200,8 @@ export function report(
   const summary = model.load(toAdvisories(parsedOutput));
   if (reportType === "failures") {
     printFailuresReport(summary, outputFormat, "Bun", model.getFailingAdvisoryIds());
+  } else if (reportType === "classified") {
+    printClassifiedReport(model.getClassifiedReport(), outputFormat, "Bun");
   }
   return reporter(summary, config, parsedOutput);
 }

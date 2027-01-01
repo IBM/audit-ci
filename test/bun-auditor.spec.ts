@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import Allowlist from "../lib/allowlist.js";
 import { type BunAuditReport, report } from "../lib/bun-auditor.js";
 import { type AuditCiFullConfig } from "../lib/config.js";
+import type { ClassifiedReport } from "../lib/model.js";
 import untypedReportBunSeverities from "./bun-severities/bun-output.json" with { type: "json" };
 import untypedReportBunTransitive from "./bun-transitive/bun-output.json" with { type: "json" };
 import { config as baseConfig, summaryWithDefault, testDirectory } from "./common.js";
@@ -542,6 +543,33 @@ describe("bun-auditor", () => {
       (_summary) => _summary,
     );
     expect(summary).to.eql(summaryWithDefault());
+  });
+  it("prints a classified report in classified report mode", () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      report(
+        reportBunSeverities,
+        config({
+          directory: testDirectory("bun-severities"),
+          levels: { critical: true },
+          "report-type": "classified",
+          "output-format": "json",
+        }),
+        (_summary) => _summary,
+      );
+      const parsed = JSON.parse(String(logSpy.mock.calls[0]?.[0])) as ClassifiedReport;
+      expect(parsed.unallowed).toEqual([
+        expect.objectContaining({
+          id: "GHSA-xvch-5gv4-984h",
+          severity: "critical",
+          module: "minimist",
+          paths: ["minimist"],
+        }),
+      ]);
+      expect(parsed.summary).toEqual({ status: "vulnerabilities-found", count: 1 });
+    } finally {
+      logSpy.mockRestore();
+    }
   });
   it("prints only failing advisories in failures report mode", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});

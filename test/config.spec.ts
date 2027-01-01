@@ -86,12 +86,12 @@ describe("programmatic configuration", () => {
     expect(config._bun).toBe("/custom/bun");
     expect(config["extra-args"]).toEqual(["\\--flag", "--foo"]);
   });
-  it("accepts the failures report type", () => {
+  it.each(["failures", "classified"] as const)("accepts the %s report type", (reportType) => {
     const config = mapAuditCiConfigToAuditCiFullConfig({
       "package-manager": "npm",
-      "report-type": "failures",
+      "report-type": reportType,
     });
-    expect(config["report-type"]).toBe("failures");
+    expect(config["report-type"]).toBe(reportType);
   });
   it("applies defaults", () => {
     const config = mapAuditCiConfigToAuditCiFullConfig({ "package-manager": "npm" });
