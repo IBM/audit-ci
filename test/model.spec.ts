@@ -123,6 +123,40 @@ describe("Model", () => {
     );
   });
 
+  it("includes failing advisory ids only when requested by an internal command", () => {
+    const levels = { low: false, moderate: false, high: true, critical: true };
+    const output = {
+      advisories: {
+        1: {
+          id: 1,
+          github_advisory_id: "GHSA-high-high-high",
+          module_name: "high-pkg",
+          severity: "high",
+          url: "https://github.com/advisories/GHSA-high-high-high",
+          findings: [{ paths: ["high-pkg"] }],
+        },
+        2: {
+          id: 2,
+          github_advisory_id: "GHSA-info-info-info",
+          module_name: "info-pkg",
+          severity: "info",
+          url: "https://github.com/advisories/GHSA-info-info-info",
+          findings: [{ paths: ["info-pkg"] }],
+        },
+      },
+    } satisfies Parameters<Model["load"]>[0];
+
+    const normal = new Model({ levels, allowlist: new Allowlist() }).load(output);
+    expect(normal).not.toHaveProperty("failingAdvisoriesFound");
+
+    const withFailing = new Model({
+      levels,
+      allowlist: new Allowlist(),
+      _includeFailingAdvisories: true,
+    }).load(output);
+    expect(withFailing.failingAdvisoriesFound).toEqual(["GHSA-high-high-high"]);
+  });
+
   it("rejects misspelled severity levels", () => {
     expect(() => new Model(config({ levels: { critical_: true } }))).to.throw(
       "Unsupported severity levels found: critical_",

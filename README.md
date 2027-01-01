@@ -152,13 +152,14 @@ exits 0. `audit-ci` fails the audit when Bun reports `did not answer the audit r
 
 ### CLI
 
-The CLI accepts exactly:
+The CLI accepts:
 
-| Option            | Description                        |
-| ----------------- | ---------------------------------- |
-| `--config <path>` | Path to the config file. Required. |
-| `--help`          | Show usage.                        |
-| `--version`       | Show the version number.           |
+| Option / command  | Description                                                       |
+| ----------------- | ----------------------------------------------------------------- |
+| `--config <path>` | Path to the config file. Required.                                |
+| `sync`            | Update the config file allowlist to match current audit findings. |
+| `--help`          | Show usage.                                                       |
+| `--version`       | Show the version number.                                          |
 
 All configuration lives in the config file. Options that older versions accepted as flags map
 directly to config keys (`-m` → `"moderate": true`, `--pass-enoaudit` → `"pass-enoaudit": true`,
@@ -166,6 +167,20 @@ directly to config keys (`-m` → `"moderate": true`, `--pass-enoaudit` → `"pa
 
 Color output is disabled when the destination stream is not a TTY or when the `NO_COLOR`
 environment variable is set to a non-empty value.
+
+### Syncing the allowlist
+
+`audit-ci sync --config ./audit-ci.jsonc` audits with the current config and updates its
+`allowlist` to match the findings at the configured severity thresholds:
+
+- Adds currently failing advisories by advisory ID, printing the dependency paths that failed.
+- Removes active allowlist entries that no longer match any finding.
+- Preserves JSON comments and formatting as far as possible, and leaves inactive or expired entries
+  alone.
+- Prints a text summary, or JSON when `"output-format": "json"` is set.
+
+If the audit cannot be performed (for example, `pass-enoaudit` allows the audit to pass without
+running), `sync` fails instead of modifying the config.
 
 ## Allowlisting
 

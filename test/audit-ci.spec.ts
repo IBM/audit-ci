@@ -3,17 +3,25 @@ import { runAuditCi } from "../lib/audit-ci.js";
 import audit from "../lib/audit.js";
 import { green, red } from "../lib/colors.js";
 import * as config from "../lib/config.js";
+import * as sync from "../lib/sync.js";
 import { config as baseConfig } from "./common.js";
 
 vi.mock("../lib/audit.js", () => ({ default: vi.fn() }));
-vi.mock("../lib/config.js", () => ({ runCli: vi.fn() }));
+vi.mock("../lib/config.js", () => ({ runCliCommand: vi.fn() }));
+vi.mock("../lib/sync.js", () => ({ printSyncResult: vi.fn(), syncConfigFile: vi.fn() }));
 
 const originalExitCode = process.exitCode;
 
+function auditAction(cliConfig: ReturnType<typeof baseConfig>) {
+  return { command: "audit" as const, config: cliConfig };
+}
+
 describe("runAuditCi", () => {
   beforeEach(() => {
-    vi.mocked(config.runCli).mockReset();
+    vi.mocked(config.runCliCommand).mockReset();
     vi.mocked(audit).mockReset();
+    vi.mocked(sync.syncConfigFile).mockReset();
+    vi.mocked(sync.printSyncResult).mockReset();
     process.exitCode = undefined;
   });
 
@@ -23,7 +31,7 @@ describe("runAuditCi", () => {
   });
 
   it("returns without auditing when --help or --version handled the CLI", async () => {
-    vi.mocked(config.runCli).mockResolvedValue(undefined);
+    vi.mocked(config.runCliCommand).mockResolvedValue(undefined);
     await expect(runAuditCi()).resolves.toBeUndefined();
     expect(audit).not.toHaveBeenCalled();
   });
@@ -33,7 +41,7 @@ describe("runAuditCi", () => {
       "package-manager": "npm",
       "output-format": "text",
     });
-    vi.mocked(config.runCli).mockResolvedValue(cliConfig);
+    vi.mocked(config.runCliCommand).mockResolvedValue(auditAction(cliConfig));
     vi.mocked(audit).mockResolvedValue(undefined);
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     await runAuditCi();
@@ -47,7 +55,7 @@ describe("runAuditCi", () => {
       "package-manager": "npm",
       "output-format": "json",
     });
-    vi.mocked(config.runCli).mockResolvedValue(cliConfig);
+    vi.mocked(config.runCliCommand).mockResolvedValue(auditAction(cliConfig));
     vi.mocked(audit).mockResolvedValue(undefined);
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     await runAuditCi();
@@ -56,9 +64,36 @@ describe("runAuditCi", () => {
     expect(process.exitCode).toBeUndefined();
   });
 
+  it("dispatches sync and prints its result", async () => {
+    const cliConfig = baseConfig({
+      "package-manager": "npm",
+      "output-format": "text",
+    });
+    const action = {
+      command: "sync" as const,
+      configPath: "/tmp/audit-ci.json",
+      config: cliConfig,
+      rawConfig: {},
+      rawText: "{}",
+    };
+    const result = {
+      added: [{ id: "GHSA-new-new-new", url: "https://example.com", paths: ["pkg"] }],
+      removed: { modules: [], advisories: [], paths: [] },
+    };
+    vi.mocked(config.runCliCommand).mockResolvedValue(action);
+    vi.mocked(sync.syncConfigFile).mockResolvedValue(result);
+
+    await runAuditCi();
+
+    expect(audit).not.toHaveBeenCalled();
+    expect(sync.syncConfigFile).toHaveBeenCalledWith(action);
+    expect(sync.printSyncResult).toHaveBeenCalledWith(result, "text");
+    expect(process.exitCode).toBeUndefined();
+  });
+
   it("prints an Error message and sets exitCode on failure in text output", async () => {
-    vi.mocked(config.runCli).mockResolvedValue(
-      baseConfig({ "package-manager": "pnpm", "output-format": "text" }),
+    vi.mocked(config.runCliCommand).mockResolvedValue(
+      auditAction(baseConfig({ "package-manager": "pnpm", "output-format": "text" })),
     );
     vi.mocked(audit).mockRejectedValue(new Error("audit failed"));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -69,8 +104,8 @@ describe("runAuditCi", () => {
   });
 
   it("prints a non-Error failure value in text output", async () => {
-    vi.mocked(config.runCli).mockResolvedValue(
-      baseConfig({ "package-manager": "yarn", "output-format": "text" }),
+    vi.mocked(config.runCliCommand).mockResolvedValue(
+      auditAction(baseConfig({ "package-manager": "yarn", "output-format": "text" })),
     );
     vi.mocked(audit).mockRejectedValue("raw failure");
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -81,8 +116,8 @@ describe("runAuditCi", () => {
   });
 
   it("stays silent on failure in json output but sets exitCode", async () => {
-    vi.mocked(config.runCli).mockResolvedValue(
-      baseConfig({ "package-manager": "bun", "output-format": "json" }),
+    vi.mocked(config.runCliCommand).mockResolvedValue(
+      auditAction(baseConfig({ "package-manager": "bun", "output-format": "json" })),
     );
     vi.mocked(audit).mockRejectedValue(new Error("audit failed"));
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});

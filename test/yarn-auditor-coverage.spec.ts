@@ -167,6 +167,53 @@ describe("yarn auditor reporting", () => {
     }
   });
 
+  it("suppresses report output when _quiet is set", async () => {
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const registrySpy = vi.spyOn(yarnVersion, "yarnAuditSupportsRegistry").mockReturnValue(false);
+    const runProgramSpy = vi
+      .spyOn(common, "runProgram")
+      .mockImplementation(async (_, __, ___, out) => {
+        out({ type: "info", data: "No lockfile found." });
+        out(readYarnClassicAuditOutput("yarn-1-high"));
+      });
+    try {
+      reportClassic(
+        [
+          { type: "info", data: "No lockfile found." },
+          ...readYarnClassicAuditOutput("yarn-1-high"),
+        ],
+        config({
+          directory: testDirectory("yarn-1-high"),
+          levels: { high: true },
+          "package-manager": "yarn",
+          "report-type": "full",
+          "output-format": "text",
+          _quiet: true,
+        }),
+        (_summary) => _summary,
+      );
+      await auditWithFullConfig(
+        config({
+          directory: testDirectory("yarn-1-high"),
+          levels: { high: true },
+          "package-manager": "yarn",
+          registry: "https://example.com",
+          _yarn: yarnClassicPath,
+          _quiet: true,
+        }),
+        (_summary) => _summary,
+      );
+      expect(logSpy).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+    } finally {
+      logSpy.mockRestore();
+      warnSpy.mockRestore();
+      registrySpy.mockRestore();
+      runProgramSpy.mockRestore();
+    }
+  });
+
   it("prints only failing advisories in failures report mode", () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {

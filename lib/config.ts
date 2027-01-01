@@ -70,6 +70,16 @@ type ComplexConfig = {
    * @internal
    */
   _bun?: string;
+  /**
+   * Suppress audit report output during internal commands such as sync
+   * @internal
+   */
+  _quiet?: boolean;
+  /**
+   * Include failing advisory ids in the summary for internal commands such as sync
+   * @internal
+   */
+  _includeFailingAdvisories?: boolean;
 };
 
 export type ReportType = "full" | "important" | "summary" | "failures";
@@ -244,6 +254,10 @@ const HELP_TEXT = `Audits NPM, Yarn, PNPM, and Bun projects in CI environments.
 
 Usage:
   audit-ci --config <path>
+  audit-ci sync --config <path>
+
+Commands:
+  sync             Add current failing advisories to the config file allowlist and remove stale entries.
 
 Options:
   --config <path>  Path to the configuration file (JSON, JSONC, or JSON5). Required.
@@ -253,18 +267,33 @@ Options:
 All configuration lives in the config file; CLI options were removed in v8.
 See https://github.com/IBM/audit-ci#configuration for supported keys.`;
 
-function parseCliArguments() {
+type CliCommand = "audit" | "sync";
+
+function parseCliArguments(): {
+  command: CliCommand;
+  values: { config?: string; help?: boolean; version?: boolean };
+} {
   try {
-    return parseArgs({
+    const parsed = parseArgs({
       args: process.argv.slice(2),
-      allowPositionals: false,
+      allowPositionals: true,
       options: {
         config: { type: "string" },
         help: { type: "boolean" },
         version: { type: "boolean" },
       },
       strict: true,
-    }).values;
+    });
+    const [positional, ...extraPositionals] = parsed.positionals;
+    if (positional === undefined) {
+      return { command: "audit", values: parsed.values };
+    }
+    if (positional === "sync" && extraPositionals.length === 0) {
+      return { command: "sync", values: parsed.values };
+    }
+    throw new Error(
+      `Unexpected argument '${parsed.positionals.join(" ")}'. Use \`audit-ci sync --config <path>\` or \`audit-ci --config <path>\`.`,
+    );
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : String(error);
     const [, removedOption] = /Unknown option '(-{1,2}[^']+)'/.exec(message) ?? [];
@@ -279,7 +308,7 @@ function parseCliArguments() {
       );
     }
     throw new Error(
-      `${message}\n\naudit-ci accepts only \`--config <path>\`, \`--help\`, and \`--version\`; ` +
+      `${message}\n\naudit-ci accepts only \`--config <path>\`, an optional \`sync\` command, \`--help\`, and \`--version\`; ` +
         "all configuration lives in the config file.\nSee https://github.com/IBM/audit-ci#configuration.",
       { cause: error },
     );
@@ -333,39 +362,24 @@ export function mapAuditCiConfigToAuditCiFullConfig(config: AuditCiConfig): Audi
   return fullConfig;
 }
 
-/**
- * Runs the CLI: `audit-ci --config <path>`.
- *
- * Returns `undefined` when `--help` or `--version` was handled and no audit should run.
- */
-export async function runCli(): Promise<AuditCiFullConfig | undefined> {
-  const { version } = JSON.parse(
-    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-  ) as { version: string };
+export interface LoadedConfigFile {
+  configPath: string;
+  config: AuditCiFullConfig;
+  rawConfig: Record<string, unknown>;
+  rawText: string;
+}
 
-  const values = parseCliArguments();
+export type CliAction =
+  | { command: "audit"; config: AuditCiFullConfig }
+  | ({ command: "sync" } & LoadedConfigFile);
 
-  if (values.help) {
-    console.log(HELP_TEXT);
-    return undefined;
-  }
-  if (values.version) {
-    console.log(version);
-    return undefined;
-  }
-
-  const configPath = values.config;
-  if (configPath === undefined) {
-    throw new Error(
-      "audit-ci requires a config file. Pass one with `--config <path>`, for example " +
-        "`audit-ci --config ./audit-ci.jsonc`.\n\nSee https://github.com/IBM/audit-ci#configuration.",
-    );
-  }
-
+function loadConfigFile(configPath: string): LoadedConfigFile {
+  let rawText: string;
   let config: unknown;
   try {
     // Supports JSON, JSONC, & JSON5
-    config = jju.parse(readFileSync(configPath, "utf8"));
+    rawText = readFileSync(configPath, "utf8");
+    config = jju.parse(rawText);
   } catch (error: unknown) {
     throw new Error(
       `Cannot read config file ${configPath}: ${error instanceof Error ? error.message : String(error)}`,
@@ -392,11 +406,64 @@ export async function runCli(): Promise<AuditCiFullConfig | undefined> {
     }
   }
 
+  const rawConfig = config as Record<string, unknown>;
   const auditCiConfig = config as AuditCiConfig;
   const extraArgs = auditCiConfig["extra-args"];
-  if (extraArgs) {
-    auditCiConfig["extra-args"] = mapExtraArgumentsInput({ "extra-args": extraArgs });
+  const configForMapping =
+    extraArgs === undefined
+      ? auditCiConfig
+      : {
+          ...auditCiConfig,
+          "extra-args": mapExtraArgumentsInput({ "extra-args": extraArgs }),
+        };
+
+  return {
+    configPath,
+    config: mapAuditCiConfigToAuditCiFullConfig(configForMapping),
+    rawConfig,
+    rawText,
+  };
+}
+
+/**
+ * Parses the CLI and loads its config: `audit-ci [sync] --config <path>`.
+ *
+ * Returns `undefined` when `--help` or `--version` was handled and no command should run.
+ */
+export async function runCliCommand(): Promise<CliAction | undefined> {
+  const { version } = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as { version: string };
+
+  const { command, values } = parseCliArguments();
+
+  if (values.help) {
+    console.log(HELP_TEXT);
+    return undefined;
+  }
+  if (values.version) {
+    console.log(version);
+    return undefined;
   }
 
-  return mapAuditCiConfigToAuditCiFullConfig(auditCiConfig);
+  const configPath = values.config;
+  if (configPath === undefined) {
+    throw new Error(
+      "audit-ci requires a config file. Pass one with `--config <path>`, for example " +
+        "`audit-ci --config ./audit-ci.jsonc`.\n\nSee https://github.com/IBM/audit-ci#configuration.",
+    );
+  }
+
+  const loaded = loadConfigFile(configPath);
+  return command === "sync" ? { command, ...loaded } : { command, config: loaded.config };
+}
+
+/**
+ * Runs the CLI and returns its mapped config: `audit-ci --config <path>`.
+ *
+ * Returns `undefined` when `--help` or `--version` was handled and no audit should run.
+ */
+export async function runCli(): Promise<AuditCiFullConfig | undefined> {
+  const action = await runCliCommand();
+  return action?.config;
 }
