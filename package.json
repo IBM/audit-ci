@@ -1,6 +1,6 @@
 {
   "name": "audit-ci",
-  "version": "8.2.0",
+  "version": "8.2.1",
   "description": "Audits NPM, Yarn, PNPM, and Bun projects in CI environments",
   "keywords": [
     "actions",
@@ -69,9 +69,9 @@
     "@types/jju": "^1.4.5",
     "@types/semver": "^7.8.0",
     "@vitest/coverage-v8": "^5.1.2",
-    "oxfmt": "^0.83.0",
-    "oxlint": "^1.98.0",
-    "oxlint-tsgolint": "^7.0.2009",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
+    "oxlint-tsgolint": "^7.1.2000",
     "ts-json-schema-generator": "^3.0.0",
     "typescript": "7.1.2",
     "vitest": "^5.1.2"
