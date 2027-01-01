@@ -20,8 +20,23 @@ const PARTIAL_RETRY_ERROR_MSG = {
   // match a bare `503`: Yarn's crash dump embeds the got retry-status list
   // (`[..., 503, ...]`) on every failure, which would make all errors retryable.
   yarn: ["503 Service Unavailable", "Response code 503"],
-  // TODO: Identify retry-able error message for pnpm
-  pnpm: [],
+  // pnpm reports audit endpoint failures as `ERR_PNPM_AUDIT_*` errors:
+  // `ERR_PNPM_AUDIT_ENDPOINT_NOT_EXISTS` for a registry without an audit
+  // endpoint and `ERR_PNPM_AUDIT_BAD_RESPONSE` for a non-200 response,
+  // invalid/unexpected response body, or a transport failure (pnpm 12+).
+  // pnpm 5-7 used only `ERR_PNPM_AUDIT_BAD_RESPONSE`, and pnpm 5-6's default
+  // reporter omitted the error code, so match the endpoint message those
+  // versions print. Network failures that pnpm's fetch client rethrows
+  // directly are node-fetch (`request to ... failed, reason:`,
+  // `network timeout at:`) or pnpm 11+ undici (`fetch failed`).
+  pnpm: [
+    "ERR_PNPM_AUDIT_BAD_RESPONSE",
+    "ERR_PNPM_AUDIT_ENDPOINT_NOT_EXISTS",
+    "audit endpoint (at ",
+    "failed, reason:",
+    "network timeout at:",
+    "fetch failed",
+  ],
   // `bun audit` prints `POST <registry>/-/npm/v1/security/advisories/bulk - <status>`
   // when the registry has no advisory endpoint (404) or is unavailable (503),
   // and warns with `BUN_SKIPPED_REGISTRY_WARNING` when it skips packages from a

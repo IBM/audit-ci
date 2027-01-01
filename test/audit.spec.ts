@@ -96,4 +96,72 @@ describe("audit dispatcher", () => {
       logSpy.mockRestore();
     }
   });
+
+  it.each([
+    [
+      "pnpm 8+ endpoint missing",
+      "code ERR_PNPM_AUDIT_ENDPOINT_NOT_EXISTS: The audit endpoint (at https://registry.example.com/-/npm/v1/security/advisories/bulk) doesn't exist.",
+    ],
+    [
+      "pnpm 5-7 endpoint error without code",
+      "ERROR The audit endpoint (at https://registry.example.com/-/npm/v1/security/audits) responded with 404: Not Found",
+    ],
+    [
+      "pnpm bad response after fetch retries",
+      "code ERR_PNPM_AUDIT_BAD_RESPONSE: The audit endpoint (at https://registry.example.com/-/npm/v1/security/audits/quick) responded with 503: Service Unavailable",
+    ],
+    [
+      "pnpm 12 transport failure",
+      "ERR_PNPM_AUDIT_BAD_RESPONSE Failed to request the audit endpoint (at https://registry.example.com/-/npm/v1/security/advisories/bulk): connection refused",
+    ],
+    [
+      "pnpm node-fetch failure",
+      "FetchError: request to https://registry.example.com/-/npm/v1/security/audits failed, reason: getaddrinfo ENOTFOUND registry.example.com",
+    ],
+    ["pnpm undici failure", "TypeError: fetch failed"],
+  ])("retries pnpm audits on %s", async (_label, message) => {
+    const summary = summaryWithDefault();
+    vi.mocked(pnpmAuditor.auditWithFullConfig)
+      .mockRejectedValueOnce(new Error(message))
+      .mockResolvedValueOnce(summary);
+    await expect(audit(config({ "package-manager": "pnpm", "retry-count": 1 }))).resolves.toEqual(
+      summary,
+    );
+    expect(vi.mocked(pnpmAuditor.auditWithFullConfig)).toHaveBeenCalledTimes(2);
+  });
+
+  it("passes pnpm endpoint failures with pass-enoaudit after retries", async () => {
+    vi.mocked(pnpmAuditor.auditWithFullConfig).mockRejectedValue(
+      new Error(
+        "code ERR_PNPM_AUDIT_ENDPOINT_NOT_EXISTS: The audit endpoint (at https://registry.example.com/-/npm/v1/security/advisories/bulk) doesn't exist.",
+      ),
+    );
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      await expect(
+        audit(
+          config({
+            "package-manager": "pnpm",
+            "pass-enoaudit": true,
+            "retry-count": 1,
+          }),
+        ),
+      ).resolves.toBeUndefined();
+      expect(warnSpy).toHaveBeenCalled();
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("does not retry non-registry pnpm errors", async () => {
+    vi.mocked(pnpmAuditor.auditWithFullConfig).mockRejectedValue(
+      new Error(
+        "code ERR_PNPM_AUDIT_NO_LOCKFILE: No pnpm-lock.yaml found: Cannot audit a project without a lockfile",
+      ),
+    );
+    await expect(audit(config({ "package-manager": "pnpm", "retry-count": 3 }))).rejects.toThrow(
+      "ERR_PNPM_AUDIT_NO_LOCKFILE",
+    );
+    expect(vi.mocked(pnpmAuditor.auditWithFullConfig)).toHaveBeenCalledOnce();
+  });
 });
