@@ -215,7 +215,7 @@ describe("Yarn 4 severity handling", () => {
     await audit({ "report-type": "summary" }, [
       advisory({ Severity: "moderate" }),
       advisory({
-        Severity: "critical" as never,
+        Severity: "critical",
         URL: "https://github.com/advisories/GHSA-rvg8-pwq2-xj7q",
       }),
     ]);
@@ -398,9 +398,9 @@ describe("Yarn 4 dependent locator -> advisory path mapping", () => {
     expect((await audit({}, [advisory({ Dependents: [] })])).advisoryPathsFound).toEqual([
       "GHSA-3g3m-2fjr-6pw4|glob",
     ]);
-    expect(
-      (await audit({}, [advisory({ Dependents: undefined as never })])).advisoryPathsFound,
-    ).toEqual(["GHSA-3g3m-2fjr-6pw4|glob"]);
+    expect((await audit({}, [advisory({ Dependents: undefined })])).advisoryPathsFound).toEqual([
+      "GHSA-3g3m-2fjr-6pw4|glob",
+    ]);
   });
 
   // `project@npm:1.0.0` (a real dependent, not a workspace root) => `project>glob`.
