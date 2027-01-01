@@ -105,9 +105,10 @@ class Model {
         `Unsupported severity ${JSON.stringify(severity)} for advisory ${JSON.stringify(moduleName)}; cannot verify audit results.`,
       );
     }
-    if (severity !== "info" && !isEnabledFailingSeverity(this.failingSeverities, severity)) {
-      return;
-    }
+    // Match allowlist entries below the threshold too, so active entries are
+    // recorded as found instead of being reported as stale.
+    const isBelowThreshold =
+      severity !== "info" && !isEnabledFailingSeverity(this.failingSeverities, severity);
 
     if (this.allowlist.modules.includes(moduleName)) {
       if (!this.allowlistedModulesFound.includes(moduleName)) {
@@ -150,6 +151,10 @@ class Model {
     // advisory has on the order of a hundred thousand paths.
     for (const path of allowlistedPathsFoundSet) {
       this.allowlistedPathsFound.push(path);
+    }
+
+    if (isBelowThreshold) {
+      return;
     }
 
     const isAllowListed = falsy.length === 0;
