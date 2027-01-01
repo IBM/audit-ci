@@ -93,6 +93,31 @@ describe("pnpm auditor runtime", () => {
     }
   });
 
+  it("suppresses the old pnpm registry warning when _quiet is set", async () => {
+    vi.mocked(crossSpawn.spawnSync).mockReturnValue(versionCommandResult({ stdout: "5.3.0\n" }));
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(common.runProgram).mockImplementation(async (_command, _arguments, _options, out) => {
+      out(reportPnpmNone);
+    });
+    try {
+      await auditWithFullConfig(
+        config({
+          directory: testDirectory("pnpm-none"),
+          registry: "https://registry.example.com",
+          "report-type": "summary",
+          "output-format": "json",
+          _quiet: true,
+        }),
+        (result) => result,
+      );
+      expect(warnSpy).not.toHaveBeenCalled();
+      const arguments_ = vi.mocked(common.runProgram).mock.calls[0]?.[1] as string[] | undefined;
+      expect(arguments_).not.toContain("--registry");
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
   it("surfaces version lookup failures", async () => {
     const registryConfig = config({
       directory: testDirectory("pnpm-none"),

@@ -79,6 +79,7 @@ describe("runAuditCi", () => {
     const result = {
       added: [{ id: "GHSA-new-new-new", url: "https://example.com", paths: ["pkg"] }],
       removed: { modules: [], advisories: [], paths: [] },
+      skipped: [],
     };
     vi.mocked(config.runCliCommand).mockResolvedValue(action);
     vi.mocked(sync.syncConfigFile).mockResolvedValue(result);

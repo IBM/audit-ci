@@ -174,10 +174,13 @@ environment variable is set to a non-empty value.
 `allowlist` to match the findings at the configured severity thresholds:
 
 - Adds currently failing advisories by advisory ID, printing the dependency paths that failed.
+  Advisories without a GitHub advisory ID are added as `id|path` path entries.
 - Removes active allowlist entries that no longer match any finding.
 - Preserves JSON comments and formatting as far as possible, and leaves inactive or expired entries
-  alone.
-- Prints a text summary, or JSON when `"output-format": "json"` is set.
+  alone. If a failing advisory already has an inactive or expired entry, `sync` skips it and lists
+  it under `skipped` instead of replacing or reactivating the entry.
+- Prints a text summary, or JSON (`added`, `removed`, `skipped`) when `"output-format": "json"` is
+  set.
 
 If the audit cannot be performed (for example, `pass-enoaudit` allows the audit to pass without
 running), `sync` fails instead of modifying the config.

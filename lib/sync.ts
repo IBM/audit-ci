@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import jju from "jju";
 import audit from "./audit.js";
-import { buildFailuresReport, type FailuresReport } from "./common.js";
+import { buildFailuresReport, isGitHubAdvisoryId, type FailuresReport } from "./common.js";
 import type { AuditCiFullConfig, LoadedConfigFile } from "./config.js";
 import type { Summary } from "./model.js";
 
@@ -12,6 +12,7 @@ export interface SyncResult {
     advisories: string[];
     paths: string[];
   };
+  skipped: FailuresReport["advisories"];
 }
 
 export interface SyncOutcome {
@@ -20,36 +21,49 @@ export interface SyncOutcome {
   updatedText: string;
 }
 
+function allowlistKeysForAdvisory(entry: { id: string; paths: string[] }): string[] {
+  if (isGitHubAdvisoryId(entry.id)) {
+    return [entry.id];
+  }
+  if (entry.paths.length === 0) {
+    throw new Error(
+      `Cannot sync advisory ${JSON.stringify(entry.id)}: it has no dependency paths to add to the allowlist.`,
+    );
+  }
+  return [...new Set(entry.paths.map((path) => `${entry.id}|${path}`))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
 export function applySyncResult(
   rawText: string,
   rawConfig: Record<string, unknown>,
   result: SyncResult,
-): { changed: boolean; updatedText: string } {
+): SyncOutcome {
   const removedKeys = new Set([
     ...result.removed.modules,
     ...result.removed.advisories,
     ...result.removed.paths,
   ]);
-  const addedIds = result.added.map((entry) => entry.id);
   const rawAllowlist = rawConfig.allowlist;
   const originalAllowlist = Array.isArray(rawAllowlist) ? rawAllowlist : [];
   let changed = false;
   const allowlist: unknown[] = [];
+  const existingKeys = new Set<string>();
 
   for (const entry of originalAllowlist) {
     if (typeof entry === "string") {
-      if (removedKeys.has(entry) || addedIds.includes(entry)) {
+      if (removedKeys.has(entry)) {
         changed = true;
       } else {
         allowlist.push(entry);
+        existingKeys.add(entry);
       }
       continue;
     }
     if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
       const entries = Object.entries(entry);
-      const keptEntries = entries.filter(
-        ([key]) => !removedKeys.has(key) && !addedIds.includes(key),
-      );
+      const keptEntries = entries.filter(([key]) => !removedKeys.has(key));
       if (keptEntries.length !== entries.length) {
         changed = true;
       }
@@ -58,20 +72,41 @@ export function applySyncResult(
       } else if (keptEntries.length > 0) {
         allowlist.push(Object.fromEntries(keptEntries));
       }
+      for (const [key] of keptEntries) {
+        existingKeys.add(key);
+      }
       continue;
     }
     allowlist.push(entry);
   }
 
-  if (addedIds.length > 0) {
-    allowlist.push(...addedIds);
+  const added: FailuresReport["advisories"] = [];
+  const skipped: FailuresReport["advisories"] = [];
+  for (const entry of result.added) {
+    const keys = allowlistKeysForAdvisory(entry);
+    if (keys.some((key) => existingKeys.has(key))) {
+      // Preserve an existing inactive or expired entry without adding a duplicate
+      // active entry; report the advisory as still failing.
+      skipped.push(entry);
+      continue;
+    }
+    for (const key of keys) {
+      allowlist.push(key);
+      existingKeys.add(key);
+    }
+    added.push(entry);
     changed = true;
   }
 
+  const finalized: SyncResult = { added, removed: result.removed, skipped };
   if (!changed) {
-    return { changed: false, updatedText: rawText };
+    return { changed: false, result: finalized, updatedText: rawText };
   }
-  return { changed: true, updatedText: jju.update(rawText, { ...rawConfig, allowlist }) };
+  return {
+    changed: true,
+    result: finalized,
+    updatedText: jju.update(rawText, { ...rawConfig, allowlist }),
+  };
 }
 
 export function computeSyncFromSummary(
@@ -80,16 +115,15 @@ export function computeSyncFromSummary(
   summary: Summary,
 ): SyncOutcome {
   const failingIds = new Set(summary.failingAdvisoriesFound ?? []);
-  const result: SyncResult = {
+  return applySyncResult(rawText, rawConfig, {
     added: buildFailuresReport(summary, failingIds).advisories,
     removed: {
       modules: summary.allowlistedModulesNotFound,
       advisories: summary.allowlistedAdvisoriesNotFound,
       paths: summary.allowlistedPathsNotFound,
     },
-  };
-  const { changed, updatedText } = applySyncResult(rawText, rawConfig, result);
-  return { changed, result, updatedText };
+    skipped: [],
+  });
 }
 
 export async function computeSync(
@@ -122,7 +156,7 @@ export function printSyncResult(result: SyncResult, outputFormat: "text" | "json
   }
   const removedCount =
     result.removed.modules.length + result.removed.advisories.length + result.removed.paths.length;
-  if (result.added.length === 0 && removedCount === 0) {
+  if (result.added.length === 0 && removedCount === 0 && result.skipped.length === 0) {
     console.log("Allowlist is already up to date.");
     return;
   }
@@ -132,6 +166,23 @@ export function printSyncResult(result: SyncResult, outputFormat: "text" | "json
       `Added ${result.added.length} allowlist ${result.added.length === 1 ? "entry" : "entries"}:`,
     );
     for (const entry of result.added) {
+      lines.push(`  ${entry.id}`);
+      for (const path of entry.paths) {
+        lines.push(`    ${path}`);
+      }
+    }
+  }
+  if (result.skipped.length > 0) {
+    lines.push(
+      `Skipped ${result.skipped.length} failing ${
+        result.skipped.length === 1 ? "advisory" : "advisories"
+      } with ${
+        result.skipped.length === 1
+          ? "an inactive or expired allowlist entry"
+          : "inactive or expired allowlist entries"
+      }:`,
+    );
+    for (const entry of result.skipped) {
       lines.push(`  ${entry.id}`);
       for (const path of entry.paths) {
         lines.push(`    ${path}`);
